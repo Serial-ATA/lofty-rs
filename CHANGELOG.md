@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **DSF**: Added support for DSD Stream Format (DSF) files ([PR](https://github.com/Serial-ATA/lofty-rs/pull/718))
+- **DFF**: Added support for DSD Interchange File Format (DFF/DSDIFF) files ([PR](https://github.com/Serial-ATA/lofty-rs/pull/813))
+- **DffTextChunks**: The native tag format of DFF files (`TagType::DffText`) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/813))
 - **Lyrics3**: Added support for Lyrics3 (v1 and v2) tags ([PR](https://github.com/Serial-ATA/lofty-rs/pull/767))
     - These tags were previously skipped
 - **WriteOptions**: `WriteOptions::implicit_truncation()` to prevent automatic text field truncation

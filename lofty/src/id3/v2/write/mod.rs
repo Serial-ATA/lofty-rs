@@ -58,13 +58,27 @@ where
 		FileType::Wav => {
 			// Footers in IFF formats don't make sense
 			tag.flags.footer = false;
-
-			return chunk_file::write_to_chunk_file::<F, LittleEndian>(file, &id3v2, write_options);
+			return chunk_file::write_to_chunk_file::<F, LittleEndian, u32>(
+				file,
+				&id3v2,
+				write_options,
+			);
 		},
 		FileType::Aiff => {
 			tag.flags.footer = false;
-
-			return chunk_file::write_to_chunk_file::<F, BigEndian>(file, &id3v2, write_options);
+			return chunk_file::write_to_chunk_file::<F, BigEndian, u32>(
+				file,
+				&id3v2,
+				write_options,
+			);
+		},
+		FileType::Dff => {
+			tag.flags.footer = false;
+			return chunk_file::write_to_chunk_file::<F, BigEndian, u64>(
+				file,
+				&id3v2,
+				write_options,
+			);
 		},
 		FileType::Dsf => {
 			return chunk_file::write_to_dsf::<F>(file, &id3v2);

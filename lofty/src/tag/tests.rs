@@ -3,6 +3,7 @@ use crate::config::WriteOptions;
 use crate::id3::v1::Id3v1Tag;
 use crate::id3::v2::{Frame, Id3v2Tag};
 use crate::iff::aiff::AiffTextChunks;
+use crate::iff::dff::DffTextChunks;
 use crate::iff::wav::RiffInfoList;
 use crate::mp4::Ilst;
 use crate::ogg::tag::VorbisComments;
@@ -240,6 +241,36 @@ fn aiff_text_supported_items_are_consistent() {
 				author.as_ref().map(|_| String::from("AUTH")),
 				copyright.as_ref().map(|_| String::from("(c) ")),
 				annotations.as_ref().map(|_| String::from("ANNO")),
+			]
+			.into_iter()
+			.flatten()
+			.collect()
+		},
+		Clone::clone,
+	);
+}
+
+#[test_log::test]
+fn dff_text_supported_items_are_consistent() {
+	verify_round_trip(
+		TagType::DffText,
+		DffTextChunks::from,
+		Tag::from,
+		|dff| {
+			let DffTextChunks {
+				artist,
+				title,
+				comments,
+			} = dff;
+
+			assert!(
+				comments.is_empty(),
+				"comments are not supported through `Tag`"
+			);
+
+			[
+				artist.as_ref().map(|_| String::from("DIAR")),
+				title.as_ref().map(|_| String::from("DITI")),
 			]
 			.into_iter()
 			.flatten()

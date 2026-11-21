@@ -222,6 +222,7 @@ mod private {
 	use crate::id3::v1::Id3v1Tag;
 	use crate::id3::v2::Id3v2Tag;
 	use crate::iff::aiff::AiffTextChunks;
+	use crate::iff::dff::DffTextChunks;
 	use crate::iff::wav::RiffInfoList;
 	use crate::mp4::Ilst;
 	use crate::ogg::tag::VorbisComments;
@@ -231,6 +232,7 @@ mod private {
 
 	impl Sealed for AiffTextChunks {}
 	impl Sealed for ApeTag {}
+	impl Sealed for DffTextChunks {}
 	impl Sealed for Id3v1Tag {}
 	impl Sealed for Id3v2Tag {}
 	impl Sealed for Lyrics3Tag {}

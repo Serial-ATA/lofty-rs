@@ -2,9 +2,9 @@ use super::WavFile;
 use super::properties::WavProperties;
 use super::tag::RiffInfoList;
 use crate::config::ParseOptions;
-use crate::error::{SizeMismatchError, TagParseError, UnknownFormatError};
+use crate::error::{NotEnoughDataError, TagParseError, UnknownFormatError};
 use crate::id3::v2::tag::Id3v2Tag;
-use crate::iff::chunk::Chunks;
+use crate::iff::chunk::Chunks32;
 use crate::iff::error::ChunkParseError;
 use crate::iff::wav::error::WavParseError;
 
@@ -51,7 +51,7 @@ where
 	let mut riff_info = RiffInfoList::default();
 	let mut id3v2_tag: Option<Id3v2Tag> = None;
 
-	let mut chunks = Chunks::<_, LittleEndian>::new(data, file_len);
+	let mut chunks = Chunks32::<_, LittleEndian>::new(data, file_len);
 	while let Some(mut chunk) = chunks.next(parse_options.parsing_mode)? {
 		match &chunk.fourcc {
 			b"fmt " if parse_options.read_properties && fmt.is_empty() => {
@@ -63,36 +63,26 @@ where
 					.map_err(|e| ChunkParseError::from(e).with_fourcc(chunk.fourcc))?;
 			},
 			b"data" if parse_options.read_properties && stream_len == 0 => {
-				stream_len += chunk.size()
+				stream_len += chunk.size() as u32
 			},
 			b"LIST" => {
-				let mut size = chunk.size();
-				if size < 4 {
-					return Err(SizeMismatchError.into());
+				if chunk.size() < 4 {
+					return Err(NotEnoughDataError::new(Some(4)).into());
 				}
 
 				let mut list_type = [0; 4];
 				chunk.read_exact(&mut list_type)?;
 
-				size -= 4;
-
 				if &list_type != b"INFO" || !parse_options.read_tags {
 					continue;
 				}
 
-				let end = chunks.stream_position() + u64::from(size);
-				if end > file_len {
-					return Err(SizeMismatchError.into());
-				}
-
-				chunks.lock();
 				super::tag::read::parse_riff_info(
-					&mut chunks,
+					&mut chunk.sub_chunks(),
 					&mut riff_info,
 					parse_options.parsing_mode,
 				)
 				.map_err(TagParseError::from)?;
-				chunks.unlock()?;
 			},
 			b"ID3 " | b"id3 " if parse_options.read_tags => {
 				let Some(tag) = chunk

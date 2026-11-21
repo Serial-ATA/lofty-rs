@@ -104,6 +104,8 @@ impl TagSupport {
 pub enum TagType {
 	/// This covers both APEv1 and APEv2 as it doesn't matter much
 	Ape,
+	/// Represents DFF text chunks
+	DffText,
 	/// Represents an ID3v1 tag
 	Id3v1,
 	/// This covers all ID3v2 versions since they all get upgraded to ID3v2.4
@@ -128,6 +130,7 @@ impl TagType {
 	pub const VARIANTS: &[Self] = {
 		match TagType::Ape {
 			TagType::Ape
+			| TagType::DffText
 			| TagType::Id3v1
 			| TagType::Id3v2
 			| TagType::Lyrics3
@@ -140,6 +143,7 @@ impl TagType {
 
 		&[
 			TagType::Ape,
+			TagType::DffText,
 			TagType::Id3v1,
 			TagType::Id3v2,
 			TagType::Lyrics3,
@@ -166,6 +170,7 @@ impl TagType {
 	pub const fn conflicts_with(self, other: Self) -> bool {
 		match self {
 			TagType::Ape => crate::ape::ApeTag::conflicts_with(other),
+			TagType::DffText => crate::iff::dff::DffTextChunks::conflicts_with(other),
 			TagType::Id3v1 => crate::id3::v1::Id3v1Tag::conflicts_with(other),
 			TagType::Id3v2 => crate::id3::v2::Id3v2Tag::conflicts_with(other),
 			TagType::Lyrics3 => crate::id3::lyrics3::v1::Lyrics3Tag::conflicts_with(other),

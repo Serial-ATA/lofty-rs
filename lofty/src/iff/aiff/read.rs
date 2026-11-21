@@ -6,7 +6,7 @@ use crate::error::{NotEnoughDataError, TagParseError, UnknownFormatError};
 use crate::id3::v2::tag::Id3v2Tag;
 use crate::iff::aiff::error::AiffParseError;
 use crate::iff::aiff::tag::error::AiffTextChunksParseError;
-use crate::iff::chunk::{Chunk, Chunks};
+use crate::iff::chunk::{Chunk, Chunks32};
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -71,7 +71,7 @@ where
 
 	let mut id3v2_tag: Option<Id3v2Tag> = None;
 
-	let mut chunks = Chunks::<_, BigEndian>::new(data, file_len);
+	let mut chunks = Chunks32::<_, BigEndian>::new(data, file_len);
 	while let Some(mut chunk) = chunks.next(parse_options.parsing_mode)? {
 		match &chunk.fourcc {
 			b"ID3 " | b"id3 " if parse_options.read_tags => {
@@ -101,7 +101,7 @@ where
 				comm = Some(chunk.content()?);
 			},
 			b"SSND" if parse_options.read_properties => {
-				stream_len = chunk.size();
+				stream_len = chunk.size() as u32;
 			},
 			b"ANNO" if parse_options.read_tags => {
 				annotations.push(chunk.read_string(None)?);
@@ -111,56 +111,6 @@ where
 			b"COMT" if comments.is_empty() && parse_options.read_tags => {
 				if chunk.size() < 2 {
 					continue;
-				}
-
-				fn parse_comments<R>(
-					chunk: &mut Chunk<'_, R>,
-					comments: &mut Vec<Comment>,
-					parse_options: ParseOptions,
-				) -> Result<(), AiffTextChunksParseError>
-				where
-					R: Read + Seek,
-				{
-					let num_comments = chunk.read_u16::<BigEndian>()?;
-
-					for i in 0..num_comments {
-						let timestamp = chunk.read_u32::<BigEndian>()?;
-						let marker_id = chunk.read_u16::<BigEndian>()?;
-						let size = chunk.read_u16::<BigEndian>()?;
-
-						let text = chunk.read_string(Some(u32::from(size)))?;
-
-						// Odd-sized comments are padded with a 0, which is NOT included in the size.
-						//
-						// The padding of the final comment is left for `Chunks::skip()`, since it
-						// may not have been written.
-						if size % 2 != 0 && i + 1 < num_comments {
-							let pad = chunk.read_u8()?;
-							if pad != 0 {
-								if parse_options.parsing_mode == ParsingMode::Strict {
-									return Err(AiffTextChunksParseError::message(
-										"`COMT` chunk has invalid padding",
-									));
-								}
-
-								// Just give up on the rest of the comments and continue on
-								log::warn!(
-									"`COMT` chunk has invalid padding, skipping {} bytes of \
-									 remaining comments",
-									chunk.remaining_size()
-								);
-								return Ok(());
-							}
-						}
-
-						comments.push(Comment {
-							timestamp,
-							marker_id,
-							text,
-						})
-					}
-
-					Ok(())
 				}
 
 				parse_comments(&mut chunk, &mut comments, parse_options)
@@ -243,4 +193,54 @@ where
 		},
 		id3v2_tag,
 	})
+}
+
+/// Parse a `COMT` chunk
+fn parse_comments<R>(
+	chunk: &mut Chunk<'_, R, BigEndian>,
+	comments: &mut Vec<Comment>,
+	parse_options: ParseOptions,
+) -> Result<(), AiffTextChunksParseError>
+where
+	R: Read + Seek,
+{
+	let num_comments = chunk.read_u16::<BigEndian>()?;
+
+	for i in 0..num_comments {
+		let timestamp = chunk.read_u32::<BigEndian>()?;
+		let marker_id = chunk.read_u16::<BigEndian>()?;
+		let size = chunk.read_u16::<BigEndian>()?;
+
+		let text = chunk.read_string(Some(u64::from(size)))?;
+
+		comments.push(Comment {
+			timestamp,
+			marker_id,
+			text,
+		});
+
+		// Odd-sized comments are padded with a 0, which is NOT included in the size.
+		//
+		// The padding of the final comment is left for `Chunks::skip()`, since it
+		// may not have been written.
+		if size % 2 != 0 && i + 1 < num_comments {
+			let pad = chunk.read_u8()?;
+			if pad != 0 {
+				if parse_options.parsing_mode == ParsingMode::Strict {
+					return Err(AiffTextChunksParseError::message(
+						"`COMT` chunk has invalid padding",
+					));
+				}
+
+				// Just give up on the rest of the comments and continue on
+				log::warn!(
+					"`COMT` chunk has invalid padding, skipping {} bytes of remaining comments",
+					chunk.remaining_size()
+				);
+				return Ok(());
+			}
+		}
+	}
+
+	Ok(())
 }

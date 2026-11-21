@@ -760,6 +760,7 @@ macro_rules! companion_tags {
 
 companion_tags! {
 	Ape => crate::ape::tag::ApeTag,
+	DffText => crate::iff::dff::DffTextChunks,
 	Id3v2 => crate::id3::v2::Id3v2Tag,
 	Lyrics3v2 => crate::id3::lyrics3::v2::Lyrics3v2Tag,
 	Mp4Ilst => crate::mp4::ilst::Ilst,

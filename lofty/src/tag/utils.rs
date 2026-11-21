@@ -7,6 +7,7 @@ use crate::id3::lyrics3::v2::Lyrics3v2Tag;
 use crate::id3::v1::Id3v1Tag;
 use crate::id3::v2::Id3v2Tag;
 use crate::iff::aiff::AiffTextChunks;
+use crate::iff::dff::DffTextChunks;
 use crate::iff::wav::RiffInfoList;
 use crate::io::VerifiedFile;
 use crate::mp4::Ilst;
@@ -16,6 +17,7 @@ use crate::util::io::FileLike;
 
 use std::io::Write;
 
+#[allow(unreachable_patterns)]
 pub(crate) fn write_tag<F>(
 	tag: &Tag,
 	file: VerifiedFile<'_, F>,
@@ -30,6 +32,7 @@ where
 
 	match tag.tag_type() {
 		TagType::Ape => ApeTag::as_tag_ref(tag).write_to(file, write_options),
+		TagType::DffText => DffTextChunks::as_tag_ref(tag).write_to(file, write_options),
 		TagType::Id3v1 => Id3v1Tag::as_tag_ref(tag).write_to(file, write_options),
 		TagType::Id3v2 => Id3v2Tag::as_tag_ref(tag).write_to(file, write_options),
 		TagType::Lyrics3 => Lyrics3Tag::as_tag_ref(tag).write_to(file, write_options),
@@ -48,6 +51,7 @@ pub(crate) fn dump_tag<W: Write>(
 ) -> Result<(), TagEncodingError> {
 	match tag.tag_type() {
 		TagType::Ape => ApeTag::as_tag_ref(tag).dump_to(writer, write_options),
+		TagType::DffText => DffTextChunks::as_tag_ref(tag).dump_to(writer, write_options),
 		TagType::Id3v1 => Id3v1Tag::as_tag_ref(tag).dump_to(writer, write_options),
 		TagType::Id3v2 => Id3v2Tag::as_tag_ref(tag).dump_to(writer, write_options),
 		TagType::Lyrics3 => Lyrics3Tag::as_tag_ref(tag).dump_to(writer, write_options),

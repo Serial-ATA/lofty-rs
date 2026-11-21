@@ -3,7 +3,7 @@ use crate::config::{ParsingMode, WriteOptions};
 use crate::error::{
 	FileEncodingError, FileParseError, SizeMismatchError, TagEncodingError, TooMuchDataError,
 };
-use crate::iff::chunk::{Chunks, IFF_CHUNK_HEADER_SIZE};
+use crate::iff::chunk::{Chunks32, IFF_CHUNK_HEADER_SIZE};
 use crate::iff::error::ChunkParseError;
 use crate::iff::wav::error::WavParseError;
 use crate::iff::wav::read::verify_wav;
@@ -120,7 +120,7 @@ where
 {
 	let mut info = None;
 
-	let mut chunks = Chunks::<_, LittleEndian>::new(data, file_size);
+	let mut chunks = Chunks32::<_, LittleEndian>::new(data, file_size);
 	while let Some(mut chunk) = chunks.next(parse_mode)? {
 		if &chunk.fourcc != b"LIST" {
 			continue;
@@ -137,7 +137,7 @@ where
 				chunk.size()
 			);
 
-			info = Some(chunk.size());
+			info = Some(chunk.size() as u32);
 			break;
 		}
 	}

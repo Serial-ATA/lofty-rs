@@ -5,6 +5,7 @@ pub(crate) mod util;
 mod test_aiff;
 mod test_ape;
 mod test_apetag;
+mod test_dsdiff;
 pub mod test_dsf;
 mod test_fileref;
 mod test_flac;

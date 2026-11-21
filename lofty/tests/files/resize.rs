@@ -88,6 +88,7 @@ fn minimal_assets() -> Vec<(FileType, &'static str)> {
 				FileType::Aac => "tests/files/assets/minimal/full_test.aac",
 				FileType::Aiff => "tests/files/assets/minimal/full_test.aiff",
 				FileType::Ape => "tests/files/assets/minimal/full_test.ape",
+				FileType::Dff => "tests/files/assets/minimal/full_test.dff",
 				FileType::Dsf => "tests/files/assets/minimal/full_test.dsf",
 				FileType::Flac => "tests/files/assets/minimal/full_test.flac",
 				FileType::Mpeg => "tests/files/assets/minimal/full_test.mp3",
@@ -141,6 +142,7 @@ macro_rules! resize_tests {
 resize_tests!(
 	ape_resize => Ape,
 	aiff_resize => AiffText,
+	dff_resize => DffText,
 	id3v2_resize => Id3v2,
 	id3v1_resize => Id3v1,
 	ilst_resize => Mp4Ilst,

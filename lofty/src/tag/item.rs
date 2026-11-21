@@ -87,10 +87,10 @@ macro_rules! gen_map {
 gen_map!(
 	AIFF_TEXT_MAP;
 
-	"NAME"          => TrackTitle,
-	"AUTH"          => TrackArtist,
-	"(c) "          => CopyrightMessage,
-	"ANNO"          => Comment
+	"NAME" => TrackTitle,
+	"AUTH" => TrackArtist,
+	"(c) " => CopyrightMessage,
+	"ANNO" => Comment
 );
 
 gen_map!(
@@ -164,6 +164,13 @@ gen_map!(
 	"MUSICBRAINZ_ALBUMARTISTID"      => MusicBrainzReleaseArtistId,
 	"MUSICBRAINZ_WORKID"             => MusicBrainzWorkId,
 	"MUSICBRAINZ_ALBUMTYPE"			 => MusicBrainzReleaseType,
+);
+
+gen_map!(
+	DFF_TEXT_MAP;
+
+	"DIAR" => TrackArtist,
+	"DITI" => TrackTitle,
 );
 
 gen_map!(
@@ -628,6 +635,8 @@ gen_item_keys!(
 		[TagType::AiffText, AIFF_TEXT_MAP],
 
 		[TagType::Ape, APE_MAP],
+
+		[TagType::DffText, DFF_TEXT_MAP],
 
 		[TagType::Id3v2, ID3V2_MAP],
 

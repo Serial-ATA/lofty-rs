@@ -419,7 +419,7 @@ where
 #[cfg(test)]
 mod tests {
 	use crate::config::{ParsingMode, WriteOptions};
-	use crate::iff::chunk::Chunks;
+	use crate::iff::chunk::Chunks32;
 	use crate::iff::wav::RiffInfoList;
 	use crate::prelude::*;
 	use crate::tag::{Tag, TagType};
@@ -443,7 +443,7 @@ mod tests {
 		let mut parsed_tag = RiffInfoList::default();
 
 		super::read::parse_riff_info(
-			&mut Chunks::<_, LittleEndian>::new(&mut Cursor::new(&tag[..]), tag.len() as u64),
+			&mut Chunks32::<_, LittleEndian>::new(&mut Cursor::new(&tag[..]), tag.len() as u64),
 			&mut parsed_tag,
 			ParsingMode::Strict,
 		)
@@ -458,7 +458,7 @@ mod tests {
 		let mut parsed_tag = RiffInfoList::default();
 
 		super::read::parse_riff_info(
-			&mut Chunks::<_, LittleEndian>::new(&mut Cursor::new(&tag[..]), tag.len() as u64),
+			&mut Chunks32::<_, LittleEndian>::new(&mut Cursor::new(&tag[..]), tag.len() as u64),
 			&mut parsed_tag,
 			ParsingMode::Strict,
 		)
@@ -473,7 +473,10 @@ mod tests {
 
 		// Remove the LIST....INFO from the tag
 		super::read::parse_riff_info(
-			&mut Chunks::<_, LittleEndian>::new(&mut Cursor::new(&writer[12..]), tag.len() as u64),
+			&mut Chunks32::<_, LittleEndian>::new(
+				&mut Cursor::new(&writer[12..]),
+				tag.len() as u64,
+			),
 			&mut temp_parsed_tag,
 			ParsingMode::Strict,
 		)
@@ -490,7 +493,7 @@ mod tests {
 		let mut riff_info = RiffInfoList::default();
 
 		super::read::parse_riff_info(
-			&mut Chunks::<_, LittleEndian>::new(&mut reader, tag_bytes.len() as u64),
+			&mut Chunks32::<_, LittleEndian>::new(&mut reader, tag_bytes.len() as u64),
 			&mut riff_info,
 			ParsingMode::Strict,
 		)

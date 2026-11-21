@@ -55,6 +55,8 @@ pub enum FileType {
 	Aiff,
 	/// Monkey's Audio
 	Ape,
+	/// DSD Interchange File Format
+	Dff,
 	/// DSD Stream File
 	Dsf,
 	/// Free Lossless Audio Codec
@@ -87,6 +89,7 @@ impl FileType {
 			FileType::Aac
 			| FileType::Aiff
 			| FileType::Ape
+			| FileType::Dff
 			| FileType::Dsf
 			| FileType::Flac
 			| FileType::Mpeg
@@ -104,6 +107,7 @@ impl FileType {
 			FileType::Aac,
 			FileType::Aiff,
 			FileType::Ape,
+			FileType::Dff,
 			FileType::Dsf,
 			FileType::Flac,
 			FileType::Mpeg,
@@ -119,12 +123,12 @@ impl FileType {
 
 	/// Returns the file type's "primary" [`TagType`], or the one most likely to be used in the target format
 	///
-	/// | [`FileType`]                      | [`TagType`]      |
-	/// |-----------------------------------|------------------|
-	/// | `Aac`, `Aiff`, `Mp3`, `Wav`       | `Id3v2`          |
-	/// | `Ape` , `Mpc`, `WavPack`          | `Ape`            |
-	/// | `Flac`, `Opus`, `Vorbis`, `Speex` | `VorbisComments` |
-	/// | `Mp4`                             | `Mp4Ilst`        |
+	/// | [`FileType`]                              | [`TagType`]      |
+	/// |-------------------------------------------|------------------|
+	/// | `Aac`, `Aiff`, `Dff`, `Dsf`, `Mp3`, `Wav` | `Id3v2`          |
+	/// | `Ape` , `Mpc`, `WavPack`                  | `Ape`            |
+	/// | `Flac`, `Opus`, `Vorbis`, `Speex`         | `VorbisComments` |
+	/// | `Mp4`                                     | `Mp4Ilst`        |
 	///
 	/// # Panics
 	///
@@ -141,9 +145,12 @@ impl FileType {
 	/// ```
 	pub fn primary_tag_type(&self) -> TagType {
 		match self {
-			FileType::Aac | FileType::Aiff | FileType::Dsf | FileType::Mpeg | FileType::Wav => {
-				TagType::Id3v2
-			},
+			FileType::Aac
+			| FileType::Aiff
+			| FileType::Dff
+			| FileType::Dsf
+			| FileType::Mpeg
+			| FileType::Wav => TagType::Id3v2,
 			FileType::Ape | FileType::Mpc | FileType::WavPack => TagType::Ape,
 			FileType::Flac | FileType::Opus | FileType::Vorbis | FileType::Speex => {
 				TagType::VorbisComments
@@ -203,6 +210,7 @@ impl FileType {
 		tag_support!(
 			tag_type,
 			(Ape, crate::ape::ApeTag),
+			(DffText, crate::iff::dff::DffTextChunks),
 			(Id3v1, crate::id3::v1::Id3v1Tag),
 			(Id3v2, crate::id3::v2::Id3v2Tag),
 			(Lyrics3, crate::id3::lyrics3::v1::Lyrics3Tag),
@@ -246,6 +254,7 @@ impl FileType {
 			"aac" => Some(Self::Aac),
 			"ape" => Some(Self::Ape),
 			"aiff" | "aif" | "afc" | "aifc" => Some(Self::Aiff),
+			"dff" => Some(Self::Dff),
 			"dsf" => Some(Self::Dsf),
 			"mp3" | "mp2" | "mp1" => Some(Self::Mpeg),
 			"wav" | "wave" => Some(Self::Wav),
@@ -393,6 +402,15 @@ impl FileType {
 
 				if id == b"AIFF" || id == b"AIFC" {
 					return Some(Self::Aiff);
+				}
+
+				None
+			},
+			b'F' if buf.len() >= 16 && &buf[..4] == b"FRM8" => {
+				let id = &buf[12..16];
+
+				if id == b"DSD " {
+					return Some(Self::Dff);
 				}
 
 				None
