@@ -56,6 +56,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "dfffile_read_from"
+path = "fuzz_targets/dfffile_read_from.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "dsffile_read_from"
 path = "fuzz_targets/dsffile_read_from.rs"
 test = false

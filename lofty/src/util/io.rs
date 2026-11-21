@@ -381,6 +381,10 @@ fn replace_range<F>(
 where
 	F: FileLike + ?Sized,
 {
+	if range.is_empty() && replacement.is_empty() {
+		return Ok(());
+	}
+
 	let old_len = range.end - range.start;
 	let replacement_len = u64::try_from(replacement.len())
 		.map_err(|_| std::io::Error::new(ErrorKind::InvalidInput, "replacement is too large"))?;

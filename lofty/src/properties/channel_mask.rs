@@ -201,6 +201,26 @@ impl ChannelMask {
 			_ => None,
 		}
 	}
+
+	/// Create a channel mask from a DFF loudspeaker configuration
+	///
+	/// See <https://sonicstudio.com/pdf/dsd/DSDIFF_1.5_Spec.pdf> § 3.2.5 for the mapping.
+	pub const fn from_dff_loudspeaker_config(config: u16) -> Option<Self> {
+		match config {
+			0 => Some(Self::stereo()),
+			3 => Some(Self(
+				Self::linear_surround().bits() | Self::BACK_LEFT.bits() | Self::BACK_RIGHT.bits(),
+			)),
+			4 => Some(Self(
+				Self::linear_surround().bits()
+					| Self::LOW_FREQUENCY.bits()
+					| Self::BACK_LEFT.bits()
+					| Self::BACK_RIGHT.bits(),
+			)),
+			// Everything else is reserved
+			_ => None,
+		}
+	}
 }
 
 impl BitOr for ChannelMask {

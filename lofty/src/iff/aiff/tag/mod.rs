@@ -4,7 +4,7 @@ use crate::config::{ParseOptions, WriteOptions, global_options};
 use crate::error::{FileEncodingError, FileParseError, TagEncodingError, TooMuchDataError};
 use crate::iff::aiff::error::AiffParseError;
 use crate::iff::aiff::tag::error::AiffTextChunksEncodingError;
-use crate::iff::chunk::{Chunks, IFF_CHUNK_HEADER_SIZE};
+use crate::iff::chunk::{Chunks32, IFF_CHUNK_HEADER_SIZE};
 use crate::io::{Length, Truncate, VerifiedFile};
 use crate::tag::{
 	Accessor, CompanionTag, ItemKey, ItemValue, MergeTag, SplitTag, Tag, TagExt, TagItem, TagRef,
@@ -56,9 +56,6 @@ pub struct Comment {
 /// * `author` -> [`ItemKey::TrackArtist`]
 /// * `copyright` -> [`ItemKey::CopyrightMessage`]
 /// * `annotations` -> [`ItemKey::Comment`]
-///
-/// For the `comments` field, they will be treated as an annotation, having their `timestamp` and `marker_id`
-/// discarded.
 ///
 /// ### From `Tag`
 ///
@@ -530,7 +527,7 @@ where
 	let mut text_chunks = Vec::new();
 	let mut comm_end_pos = None;
 
-	let mut chunks = Chunks::<_, BigEndian>::new(file, file_len);
+	let mut chunks = Chunks32::<_, BigEndian>::new(file, file_len);
 	while let Some(chunk) = chunks.next(parse_options.parsing_mode)? {
 		match &chunk.fourcc {
 			b"NAME" | b"AUTH" | b"(c) " | b"ANNO" | b"COMT" => {
@@ -762,7 +759,7 @@ mod tests {
 		]
 		.concat();
 
-		// By default, we should parse all the comments we can (Foo and Bar) and drop anything else
+		// By default, we should parse all the comments we can (Foo, Bar, and Baz) and drop anything else
 		let parsed_tag = super::super::read::read_from(
 			&mut Cursor::new(aiff.clone()),
 			ParseOptions::new().read_properties(false),
@@ -783,6 +780,11 @@ mod tests {
 					timestamp: 1024,
 					marker_id: 0,
 					text: String::from("Bar comment"),
+				},
+				Comment {
+					timestamp: 1024,
+					marker_id: 0,
+					text: String::from("Baz comment"),
 				},
 			])
 		);

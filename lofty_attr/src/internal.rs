@@ -1,9 +1,9 @@
 // Items that only pertain to internal usage of lofty_attr
 
 pub(crate) fn opt_internal_file_type(struct_name: String) -> Option<proc_macro2::TokenStream> {
-	const LOFTY_FILE_TYPES: [&str; 13] = [
-		"Aac", "Aiff", "Ape", "Dsf", "Flac", "Mpeg", "Mp4", "Mpc", "Opus", "Vorbis", "Speex",
-		"Wav", "WavPack",
+	const LOFTY_FILE_TYPES: [&str; 14] = [
+		"Aac", "Aiff", "Ape", "Dff", "Dsf", "Flac", "Mpeg", "Mp4", "Mpc", "Opus", "Vorbis",
+		"Speex", "Wav", "WavPack",
 	];
 
 	let stripped = struct_name.strip_suffix("File");

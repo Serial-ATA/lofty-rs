@@ -5,6 +5,7 @@ use crate::dsf::{DsfFile, DsfProperties, FormatId};
 use crate::file::AudioFile;
 use crate::flac::{FlacFile, FlacProperties};
 use crate::iff::aiff::{AiffFile, AiffProperties};
+use crate::iff::dff::{DffCompressionType, DffFile, DffProperties};
 use crate::iff::wav::{WavFile, WavFormat, WavProperties};
 use crate::mp4::{AudioObjectType, Mp4Codec, Mp4File, Mp4Properties};
 use crate::mpeg::{ChannelMode, Layer, MpegFile, MpegProperties, MpegVersion};
@@ -56,6 +57,17 @@ const APE_PROPERTIES: ApeProperties = ApeProperties {
 	sample_rate: 48000,
 	bit_depth: 16,
 	channels: 2,
+};
+
+const DFF_PROPERTIES: DffProperties = DffProperties {
+	duration: Duration::from_millis(1428),
+	overall_bitrate: 5651,
+	audio_bitrate: 5644,
+	sample_rate: 2_822_400,
+	sample_count: 4_030_504,
+	channels: 2,
+	channel_mask: Some(ChannelMask::stereo()),
+	compression_type: DffCompressionType::None,
 };
 
 const DSF_PROPERTIES: DsfProperties = DsfProperties {
@@ -342,6 +354,14 @@ fn ape_properties() {
 		get_properties::<ApeFile>("tests/files/assets/minimal/full_test.ape"),
 		APE_PROPERTIES
 	);
+}
+
+#[test_log::test]
+fn dff_properties() {
+	assert_eq!(
+		get_properties::<DffFile>("tests/files/assets/minimal/full_test.dff"),
+		DFF_PROPERTIES
+	)
 }
 
 #[test_log::test]
