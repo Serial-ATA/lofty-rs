@@ -16,3 +16,11 @@ fn panic2() {
 		crate::get_reader("mpcfile_read_from/crash-c98d99ebce28b50b50eb2e96320f02e1e729e543");
 	let _ = MpcFile::read_from(&mut reader, ParseOptions::new());
 }
+
+// Overflow when converting a huge SV8 sample count to a duration
+#[test_log::test]
+fn panic3() {
+	let mut reader =
+		crate::get_reader("mpcfile_read_from/crash-a2d5885950c78eacd8a42ab7307186461cef23ef");
+	let _ = MpcFile::read_from(&mut reader, ParseOptions::new());
+}
