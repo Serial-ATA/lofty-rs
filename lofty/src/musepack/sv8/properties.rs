@@ -291,11 +291,12 @@ pub(super) fn read(
 		return Ok(properties);
 	}
 
-	let length = (total_samples * 1000).div_round(u64::from(sample_rate));
+	let total_samples_millis = u128::from(total_samples) * 1000;
+	let length = total_samples_millis.div_round(u128::from(sample_rate)) as u64;
 
 	properties.duration = Duration::from_millis(length);
 	properties.average_bitrate =
-		((stream_length * 8 * u64::from(sample_rate)) / (total_samples * 1000)) as u32;
+		((u128::from(stream_length) * 8 * u128::from(sample_rate)) / total_samples_millis) as u32;
 
 	Ok(properties)
 }
