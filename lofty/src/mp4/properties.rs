@@ -1,6 +1,7 @@
 use super::atom_info::{AtomIdent, AtomInfo};
 use super::read::{AtomReader, find_child_atom, skip_atom};
 use crate::config::ParsingMode;
+use crate::error::NotEnoughDataError;
 use crate::macros::try_vec;
 use crate::mp4::error::{AtomParseError, Mp4ParseError};
 use crate::properties::FileProperties;
@@ -462,9 +463,111 @@ impl Stts {
 	}
 }
 
+/// The combined size of every sample in a track, from its `stsz` or `stz2` atom
+struct SampleSizes {
+	total: u64,
+}
+
+impl SampleSizes {
+	/// Returns `None` if the table is malformed and `parse_mode` isn't strict
+	///
+	/// On success, this always leaves the reader at the end of the atom.
+	fn parse<R>(
+		reader: &mut AtomReader<R>,
+		compact: bool,
+		data_len: u64,
+		parse_mode: ParsingMode,
+	) -> Result<Option<Self>, AtomParseError>
+	where
+		R: Read + Seek,
+	{
+		// Version and flags (4), then the default sample size (`stsz`) or field size (`stz2`) (4),
+		// then the sample count (4)
+		const FIELDS_LEN: u64 = 12;
+
+		if data_len < FIELDS_LEN {
+			if parse_mode == ParsingMode::Strict {
+				return Err(NotEnoughDataError::new(Some(FIELDS_LEN as usize)).into());
+			}
+
+			log::warn!("Incomplete sample size atom, skipping");
+			reader.seek(SeekFrom::Current(data_len as i64))?;
+			return Ok(None);
+		}
+
+		let _version_and_flags = reader.read_u32()?;
+		let size_field = reader.read_u32()?;
+		let sample_count = reader.read_u32()?;
+
+		let field_bits = if compact {
+			size_field & 0xFF
+		} else if size_field == 0 {
+			32
+		} else {
+			// Every sample is `size_field` bytes, and no table follows
+			reader.seek(SeekFrom::Current((data_len - FIELDS_LEN) as i64))?;
+			return Ok(Some(Self {
+				total: u64::from(size_field) * u64::from(sample_count),
+			}));
+		};
+
+		let table_len = (u64::from(sample_count) * u64::from(field_bits)).div_ceil(8);
+		let table_fits = data_len - FIELDS_LEN >= table_len;
+		if (compact && !matches!(field_bits, 4 | 8 | 16)) || !table_fits {
+			if parse_mode == ParsingMode::Strict {
+				return Err(AtomParseError::message(
+					None,
+					"invalid field size or truncated sample size table",
+				));
+			}
+
+			log::warn!("Invalid field size or truncated sample size table, skipping");
+			reader.seek(SeekFrom::Current((data_len - FIELDS_LEN) as i64))?;
+			return Ok(None);
+		}
+
+		// The table can have millions of entries, so it's read in chunks
+		let mut buf = [0; 4096];
+		let mut total = 0u64;
+		let mut remaining = table_len;
+		while remaining > 0 {
+			let chunk = &mut buf[..remaining.min(4096) as usize];
+			reader.read_exact(chunk)?;
+			remaining -= chunk.len() as u64;
+
+			total += match field_bits {
+				4 => chunk
+					.iter()
+					.map(|b| u64::from(b >> 4) + u64::from(b & 0xF))
+					.sum::<u64>(),
+				8 => chunk.iter().copied().map(u64::from).sum(),
+				16 => chunk
+					.as_chunks::<2>()
+					.0
+					.iter()
+					.map(|b| u64::from(u16::from_be_bytes(*b)))
+					.sum(),
+				_ => chunk
+					.as_chunks::<4>()
+					.0
+					.iter()
+					.map(|b| u64::from(u32::from_be_bytes(*b)))
+					.sum(),
+			};
+		}
+
+		reader.seek(SeekFrom::Current(
+			(data_len - FIELDS_LEN - table_len) as i64,
+		))?;
+
+		Ok(Some(Self { total }))
+	}
+}
+
 struct Minf {
 	stsd_data: Vec<u8>,
 	stts: Option<Stts>,
+	sample_sizes: Option<SampleSizes>,
 }
 
 impl Minf {
@@ -492,6 +595,7 @@ impl Minf {
 
 			let mut stsd_data = None;
 			let mut stts = None;
+			let mut sample_sizes = None;
 
 			let mut read = 0;
 			while read < stbl.data_len() {
@@ -519,6 +623,12 @@ impl Minf {
 							);
 						},
 						b"stts" => stts = Some(Stts::parse(reader)?),
+						b"stsz" | b"stz2" => {
+							let compact = &fourcc == b"stz2";
+							sample_sizes =
+								SampleSizes::parse(reader, compact, atom.data_len(), parse_mode)
+									.map_err(|e| e.with_ident(atom.ident))?;
+						},
 						_ => {
 							skip_atom(reader, atom.extended, atom.len)?;
 						},
@@ -532,7 +642,11 @@ impl Minf {
 				return Ok(None);
 			};
 
-			Ok(Some(Minf { stsd_data, stts }))
+			Ok(Some(Minf {
+				stsd_data,
+				stts,
+				sample_sizes,
+			}))
 		}
 
 		parse_inner(reader, len, parse_mode).map_err(|e| e.with_ident_if_not_present(Self::IDENT))
@@ -702,7 +816,11 @@ where
 	};
 
 	reader.seek(SeekFrom::Start(minf_info.data_start()))?;
-	let Some(Minf { stsd_data, stts }) = Minf::parse(reader, minf_info.data_len(), parse_mode)?
+	let Some(Minf {
+		stsd_data,
+		stts,
+		sample_sizes,
+	}) = Minf::parse(reader, minf_info.data_len(), parse_mode)?
 	else {
 		return Ok(properties);
 	};
@@ -729,18 +847,29 @@ where
 			},
 		}
 
-		if let Some(stts) = stts {
-			let stts_specifies_duration =
-				!(stts.entries.len() == 1 && stts.entries[0].sample_duration == 1);
-			if stts_specifies_duration {
-				// We do a basic audio bitrate calculation below for each stream type.
-				// Up here, we can do a more accurate calculation if the duration is available.
-				let audio_bitrate_bps = (((u128::from(mdat_len) * 8) * u128::from(timescale))
-					/ u128::from(duration)) as u32;
+		let stts_specifies_duration = stts
+			.is_some_and(|stts| !(stts.entries.len() == 1 && stts.entries[0].sample_duration == 1));
 
-				// kb/s
-				properties.audio_bitrate = Some(audio_bitrate_bps / 1000);
-			}
+		// Tracks with a single 1-tick `stts` entry (PCM) keep the older `mdat` estimate, since
+		// writers may not store their sample sizes in bytes. A table larger than the file belongs
+		// to a truncated or corrupt file.
+		let audio_len = match sample_sizes {
+			Some(SampleSizes { total })
+				if stts_specifies_duration && total > 0 && total <= file_length =>
+			{
+				total
+			},
+			_ => mdat_len,
+		};
+
+		if stts_specifies_duration {
+			// We do a basic audio bitrate calculation below for each stream type.
+			// Up here, we can do a more accurate calculation if the duration is available.
+			let audio_bitrate_bps = (((u128::from(audio_len) * 8) * u128::from(timescale))
+				/ u128::from(duration)) as u32;
+
+			// kb/s
+			properties.audio_bitrate = Some(audio_bitrate_bps / 1000);
 		}
 
 		// TODO: We need to eventually calculate the duration from the stts atom
@@ -755,9 +884,9 @@ where
 		properties.overall_bitrate = Some(overall_bitrate as u32);
 
 		if matches!(properties.audio_bitrate, None | Some(0)) {
-			log::warn!("Estimating audio bitrate from 'mdat' size");
+			log::warn!("Estimating audio bitrate from audio data size");
 
-			properties.audio_bitrate = Some((u128::from(mdat_len * 8) / duration_millis) as u32);
+			properties.audio_bitrate = Some((u128::from(audio_len) * 8 / duration_millis) as u32);
 		}
 	}
 
@@ -1061,5 +1190,122 @@ impl Descriptor {
 		}
 
 		Ok(Descriptor { tag, _size: size })
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::SampleSizes;
+	use crate::config::ParsingMode;
+	use crate::mp4::read::AtomReader;
+
+	use std::io::{Cursor, Seek};
+
+	/// Parses an atom body followed by a marker, checking that the reader stops at the marker
+	fn parse(compact: bool, body: &[u8], parse_mode: ParsingMode) -> Option<u64> {
+		let mut data = body.to_vec();
+		data.extend_from_slice(b"NEXT");
+
+		let mut reader = AtomReader::new(Cursor::new(data), parse_mode).unwrap();
+		let sizes = SampleSizes::parse(&mut reader, compact, body.len() as u64, parse_mode)
+			.expect("sample sizes should parse");
+
+		assert_eq!(reader.stream_position().unwrap(), body.len() as u64);
+		sizes.map(|sizes| sizes.total)
+	}
+
+	fn stsz(sample_size: u32, entries: &[u32]) -> Vec<u8> {
+		let mut body = vec![0; 4];
+		body.extend(sample_size.to_be_bytes());
+		body.extend((entries.len() as u32).to_be_bytes());
+		for entry in entries {
+			body.extend(entry.to_be_bytes());
+		}
+
+		body
+	}
+
+	fn stz2(field_size: u8, sample_count: u32, table: &[u8]) -> Vec<u8> {
+		let mut body = vec![0; 7];
+		body.push(field_size);
+		body.extend(sample_count.to_be_bytes());
+		body.extend_from_slice(table);
+		body
+	}
+
+	#[test_log::test]
+	fn stsz_constant_size() {
+		// Version and flags, a sample size of 4, then a sample count of 220,500 with no table
+		let body = b"\
+\x00\x00\x00\x00\
+\x00\x00\x00\x04\
+\x00\x03\x5D\x54";
+
+		assert_eq!(parse(false, body, ParsingMode::Strict), Some(882_000));
+	}
+
+	#[test_log::test]
+	fn stsz_table() {
+		let body = stsz(0, &[100, 200, u32::MAX]);
+		assert_eq!(
+			parse(false, &body, ParsingMode::Strict),
+			Some(300 + u64::from(u32::MAX))
+		);
+	}
+
+	#[test_log::test]
+	fn stsz_table_larger_than_buffer() {
+		let entries = vec![3; 5000];
+		let body = stsz(0, &entries);
+		assert_eq!(parse(false, &body, ParsingMode::Strict), Some(15_000));
+	}
+
+	#[test_log::test]
+	fn stz2_field_sizes() {
+		// Three 4-bit entries (1, 2, 3), with the last byte padded
+		let body = stz2(4, 3, &[0x12, 0x30]);
+		assert_eq!(parse(true, &body, ParsingMode::Strict), Some(6));
+
+		let body = stz2(8, 3, &[10, 20, 255]);
+		assert_eq!(parse(true, &body, ParsingMode::Strict), Some(285));
+
+		let body = stz2(16, 2, &[0x01, 0x00, 0xFF, 0xFF]);
+		assert_eq!(parse(true, &body, ParsingMode::Strict), Some(256 + 65535));
+	}
+
+	#[test_log::test]
+	fn trailing_bytes_are_skipped() {
+		let mut body = stsz(0, &[7, 8]);
+		body.extend_from_slice(&[0xAA; 5]);
+		assert_eq!(parse(false, &body, ParsingMode::Strict), Some(15));
+	}
+
+	#[test_log::test]
+	fn malformed_tables() {
+		let truncated = {
+			let mut body = stsz(0, &[1, 2, 3]);
+			body.truncate(body.len() - 2);
+			body
+		};
+		let bad_field_size = stz2(12, 2, &[0; 3]);
+		let stz2_32_bit = stz2(32, 1, &[0; 4]);
+		let too_short = vec![0; 8];
+
+		for (compact, body) in [
+			(false, &truncated),
+			(true, &bad_field_size),
+			(true, &stz2_32_bit),
+			(false, &too_short),
+		] {
+			assert_eq!(parse(compact, body, ParsingMode::BestAttempt), None);
+			assert_eq!(parse(compact, body, ParsingMode::Relaxed), None);
+
+			let mut reader =
+				AtomReader::new(Cursor::new(body.clone()), ParsingMode::Strict).unwrap();
+			assert!(
+				SampleSizes::parse(&mut reader, compact, body.len() as u64, ParsingMode::Strict)
+					.is_err()
+			);
+		}
 	}
 }

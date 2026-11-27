@@ -87,9 +87,7 @@ fn test_properties_alac_without_bitrate() {
 	assert_eq!(f.properties().codec(), Some(Mp4Codec::ALAC));
 }
 
-// TODO: FFmpeg reports a bitrate of 95kb/s, we report 104
 #[test_log::test]
-#[ignore = "Different bitrate than TagLib and FFmpeg"]
 fn test_properties_m4v() {
 	let f = get_file::<Mp4File>("tests/taglib/data/blank_video.m4v");
 	assert_eq!(f.properties().duration().as_secs(), 0);
