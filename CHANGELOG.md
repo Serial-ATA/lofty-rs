@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **misc**: Fixed compilation error on `no-default-features` builds ([issue](https://github.com/Serial-ATA/lofty-rs/issues/789)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/791))
 - **Opus**: Fixed panics when reading properties of a file with very large or very small absolute granule positions ([issue](https://github.com/Serial-ATA/lofty-rs/issues/801))
 - **Opus**: Fixed panic when reading properties of a file with a channel count of 0 ([issue](https://github.com/Serial-ATA/lofty-rs/issues/803))
+- **MP4**: Fixed audio bitrate calculation for files with a video track or multiple `mdat` atoms ([issue](https://github.com/Serial-ATA/lofty-rs/issues/806))
+  - The audio bitrate is now calculated from the audio track's sample sizes, rather than the size of the first `mdat` atom
 
 ### Removed
 

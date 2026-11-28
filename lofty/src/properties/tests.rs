@@ -393,6 +393,15 @@ fn mp4_aac_properties() {
 }
 
 #[test_log::test]
+fn mp4_aac_split_mdat_properties() {
+	// The same audio as `m4a_codec_aac.m4a`, with its samples split between two `mdat` atoms
+	assert_eq!(
+		get_properties::<Mp4File>("tests/files/assets/split_mdat.m4a"),
+		expected_mp4_aac_properties()
+	)
+}
+
+#[test_log::test]
 fn mp4_alac_properties() {
 	assert_eq!(
 		get_properties::<Mp4File>("tests/files/assets/minimal/m4a_codec_alac.m4a"),
