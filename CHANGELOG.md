@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `FrameParseError` and `FrameEncodingError` can now be converted into `TagParseError` and `TagEncodingError`, respectively ([issue](https://github.com/Serial-ATA/lofty-rs/issues/728)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/776))
   - Fixed parsing and encoding of ID3v2.3 extended headers ([issue](https://github.com/Serial-ATA/lofty-rs/issues/761)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/777))
   - Fixed encoding of `WXXX` frame URLs ([issue](https://github.com/Serial-ATA/lofty-rs/issues/795)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/797))
+  - Fixed reading tags with `max_junk_bytes < 3` ([issue](https://github.com/Serial-ATA/lofty-rs/issues/808)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/814))
 - **APE**: Fixed parsing of headerless APEv2 tags ([issue](https://github.com/Serial-ATA/lofty-rs/issues/759)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/779))
 - **AAC**: Fixed infinite loop when reading ADTS frames with a length shorter than their header ([issue](https://github.com/Serial-ATA/lofty-rs/issues/783)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/785))
 - **VorbisComments**: Fixed preservation of format-specific items when saving through `Tag` ([issue](https://github.com/Serial-ATA/lofty-rs/issues/790)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/793))

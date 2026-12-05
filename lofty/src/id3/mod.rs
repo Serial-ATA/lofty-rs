@@ -234,9 +234,8 @@ where
 
 	let mut id3v2 = None;
 
-	let mut id3v2_search_window = reader.by_ref().take(parse_options.max_junk_bytes as u64);
-
-	let Some(id3v2_offset) = find_id3v2_in_junk(&mut id3v2_search_window)? else {
+	let Some(id3v2_offset) = find_id3v2_in_junk(reader, parse_options.max_junk_bytes as u64)?
+	else {
 		reader.seek(SeekFrom::Start(start))?;
 		return Ok(None);
 	};
@@ -280,11 +279,17 @@ where
 
 /// Searches for an ID3v2 tag in (potential) junk data between the start
 /// of the file and the first frame
-fn find_id3v2_in_junk<R>(reader: &mut R) -> Result<Option<u64>, Id3v2ParseError>
+fn find_id3v2_in_junk<R>(
+	reader: &mut R,
+	max_junk_bytes: u64,
+) -> Result<Option<u64>, Id3v2ParseError>
 where
 	R: Read,
 {
-	let bytes = reader.bytes();
+	let bytes = reader
+		.by_ref()
+		.take(max_junk_bytes.saturating_add(3))
+		.bytes();
 
 	let mut id3v2_header = [0; 3];
 
@@ -309,15 +314,12 @@ mod tests {
 
 	#[test_log::test]
 	fn find_id3v2_seek_back() {
-		let mut data = [0; 32];
-		// Bury the tag in junk
-		data[20..23].copy_from_slice(b"ID3");
-
-		let mut cursor = Cursor::new(data);
+		// No tag
+		let mut cursor = Cursor::new([0; 32]);
 		cursor.seek(SeekFrom::Start(5)).unwrap();
 
 		assert!(
-			find_id3v2(&mut cursor, true, ParseOptions::new())
+			find_id3v2(&mut cursor, false, ParseOptions::new())
 				.unwrap()
 				.is_none()
 		);
@@ -325,6 +327,44 @@ mod tests {
 			cursor.position(),
 			5,
 			"`find_id3v2` should seek back to the original position"
+		);
+	}
+
+	#[test_log::test]
+	fn find_id3v2_seek_forward() {
+		let mut data = vec![0; 32];
+		// Bury the tag in junk
+		data.extend_from_slice(b"ID3\x04\0\0\0\0\0\0");
+
+		let mut cursor = Cursor::new(data);
+		cursor.seek(SeekFrom::Start(5)).unwrap();
+
+		assert!(
+			find_id3v2(&mut cursor, false, ParseOptions::new())
+				.unwrap()
+				.is_some()
+		);
+		assert_eq!(
+			cursor.position(),
+			cursor.get_ref().len() as u64,
+			"`find_id3v2` should seek to the end of the tag"
+		);
+	}
+
+	// https://github.com/Serial-ATA/lofty-rs/issues/808
+	#[test_log::test]
+	fn junk_window_used_when_needed() {
+		let mut cursor = Cursor::new(b"ID3\x04\0\0\0\0\0\0");
+
+		assert!(
+			find_id3v2(&mut cursor, false, ParseOptions::new().max_junk_bytes(2))
+				.unwrap()
+				.is_some()
+		);
+		assert_eq!(
+			cursor.position(),
+			10,
+			"`find_id3v2` should seek to the end of the tag"
 		);
 	}
 }
