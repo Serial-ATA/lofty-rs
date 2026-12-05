@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-05
+
 ### Added
 
 - **DSF**: Added support for DSD Stream Format (DSF) files ([PR](https://github.com/Serial-ATA/lofty-rs/pull/718))
@@ -1288,7 +1290,8 @@ See [ogg_pager's changelog](ogg_pager/CHANGELOG.md).
 ### Removed
 - `ErrorKind::BadExtension`
 
-[Unreleased]: https://github.com/Serial-ATA/lofty-rs/compare/0.25.5...HEAD
+[Unreleased]: https://github.com/Serial-ATA/lofty-rs/compare/0.26.0...HEAD
+[0.26.0]: https://github.com/Serial-ATA/lofty-rs/compare/0.25.5...0.26.0
 [0.25.5]: https://github.com/Serial-ATA/lofty-rs/compare/0.25.4...0.25.5
 [0.25.4]: https://github.com/Serial-ATA/lofty-rs/compare/0.25.3...0.25.4
 [0.25.3]: https://github.com/Serial-ATA/lofty-rs/compare/0.25.2...0.25.3
