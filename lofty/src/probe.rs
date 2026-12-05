@@ -8,6 +8,7 @@ use crate::error::{FileParseError, UnknownFormatError};
 use crate::file::{AudioFile, BoundTaggedFile, FileType, FileTypeGuessResult, TaggedFile};
 use crate::flac::FlacFile;
 use crate::iff::aiff::AiffFile;
+use crate::iff::dff::DffFile;
 use crate::iff::wav::WavFile;
 use crate::io::FileLike;
 use crate::mp4::Mp4File;
@@ -480,6 +481,7 @@ impl<R: Read + Seek> Probe<R> {
 				FileType::Aac => AacFile::read_from(reader, options)?.into(),
 				FileType::Aiff => AiffFile::read_from(reader, options)?.into(),
 				FileType::Ape => ApeFile::read_from(reader, options)?.into(),
+				FileType::Dff => DffFile::read_from(reader, options)?.into(),
 				FileType::Dsf => DsfFile::read_from(reader, options)?.into(),
 				FileType::Flac => FlacFile::read_from(reader, options)?.into(),
 				FileType::Mpeg => MpegFile::read_from(reader, options)?.into(),
@@ -753,6 +755,11 @@ mod tests {
 	#[test_log::test]
 	fn probe_ape_with_id3v2() {
 		test_probe("tests/files/assets/minimal/full_test.ape", FileType::Ape);
+	}
+
+	#[test_log::test]
+	fn probe_dff() {
+		test_probe("tests/files/assets/minimal/full_test.dff", FileType::Dff);
 	}
 
 	#[test_log::test]

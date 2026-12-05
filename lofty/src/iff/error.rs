@@ -1,6 +1,6 @@
 //! IFF error types
 
-use crate::error::{AllocationError, SizeMismatchError, TextDecodingError};
+use crate::error::{AllocationError, SizeMismatchError, TextDecodingError, TooMuchDataError};
 
 /// Failed to parse a chunk
 pub struct ChunkParseError {
@@ -70,6 +70,15 @@ impl From<AllocationError> for ChunkParseError {
 
 impl From<TextDecodingError> for ChunkParseError {
 	fn from(input: TextDecodingError) -> Self {
+		Self {
+			fourcc: None,
+			source: Box::new(input),
+		}
+	}
+}
+
+impl From<TooMuchDataError> for ChunkParseError {
+	fn from(input: TooMuchDataError) -> Self {
 		Self {
 			fourcc: None,
 			source: Box::new(input),

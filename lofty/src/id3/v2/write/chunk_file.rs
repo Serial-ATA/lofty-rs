@@ -1,16 +1,14 @@
 use crate::config::{ParseOptions, WriteOptions};
 use crate::error::{
-	FileEncodingError, FileParseError, SizeMismatchError, TagEncodingError, TooMuchDataError,
-	UnknownFormatError,
+	FileEncodingError, FileParseError, SizeMismatchError, TooMuchDataError, UnknownFormatError,
 };
 use crate::file::FileType;
-use crate::iff::chunk::{Chunks, IFF_CHUNK_HEADER_SIZE};
+use crate::iff::chunk::{ChunkSize, Chunks};
 use crate::iff::error::ChunkParseError;
 use crate::io::{Length, Truncate, VerifiedFile};
-use crate::tag::TagType;
 use crate::util::io::FileLike;
 
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::ops::Range;
 
 use byteorder::{ByteOrder, LittleEndian, WriteBytesExt};
@@ -23,7 +21,7 @@ fn handle_chunk_error(format: FileType, error: ChunkParseError) -> FileParseErro
 	FileParseError::new(format, error.into())
 }
 
-fn write_id3v2_chunk<W, B>(
+fn write_id3v2_chunk<W, B, Size>(
 	tag: &[u8],
 	write_options: WriteOptions,
 	writer: &mut W,
@@ -31,14 +29,19 @@ fn write_id3v2_chunk<W, B>(
 where
 	W: Write,
 	B: ByteOrder,
+	Size: ChunkSize,
 {
+	let Some(size) = u64::try_from(tag.len()).ok().and_then(Size::try_from_u64) else {
+		return Err(TooMuchDataError.into());
+	};
+
 	if write_options.uppercase_id3v2_chunk {
 		writer.write_all(&CHUNK_NAME_UPPER)?;
 	} else {
 		writer.write_all(&CHUNK_NAME_LOWER)?;
 	}
 
-	writer.write_u32::<B>(tag.len() as u32)?;
+	size.write::<_, B>(writer)?;
 	writer.write_all(tag)?;
 
 	// It is required an odd length chunk be padded with a 0
@@ -50,7 +53,7 @@ where
 	Ok(())
 }
 
-pub(in crate::id3::v2) fn write_to_chunk_file<F, B>(
+pub(in crate::id3::v2) fn write_to_chunk_file<F, B, Size>(
 	file: VerifiedFile<'_, F>,
 	tag: &[u8],
 	write_options: WriteOptions,
@@ -58,19 +61,20 @@ pub(in crate::id3::v2) fn write_to_chunk_file<F, B>(
 where
 	F: FileLike,
 	B: ByteOrder,
+	Size: ChunkSize,
 {
-	let mut tag_chunk_size;
-	if tag.is_empty() {
-		tag_chunk_size = 0u64;
-	} else {
-		tag_chunk_size = (tag.len() + IFF_CHUNK_HEADER_SIZE as usize)
-			.try_into()
-			.map_err(|_| TagEncodingError::new(TagType::Id3v2, TooMuchDataError.into()))?;
-	}
-
-	if !tag.len().is_multiple_of(2) {
-		tag_chunk_size += 1;
-	}
+	let Some(tag_chunk_size) = u64::try_from(tag.len()).ok().and_then(|len| {
+		if len == 0 {
+			// Stripping
+			Some(0)
+		} else {
+			// Chunk header + content + padding (if needed)
+			let pad = u64::from(!len.is_multiple_of(2));
+			len.checked_add(Size::CHUNK_HEADER_LEN)?.checked_add(pad)
+		}
+	}) else {
+		return Err(TooMuchDataError.into());
+	};
 
 	let format = file.format();
 	let mut file = file.into_inner();
@@ -80,8 +84,12 @@ where
 	// first chunk size, which (should) encompass the entire stream.
 	let file_len = file.len()?;
 
-	let mut file_context =
-		find_existing_id3v2_tag::<_, B>(&mut file, file_len, format, write_options.parse_options)?;
+	let file_context = find_existing_id3v2_tag::<_, B, Size>(
+		&mut file,
+		file_len,
+		format,
+		write_options.parse_options,
+	)?;
 	if let Some(existing_id3_tag) = file_context.existing_id3_tag.clone() {
 		let existing_tag_len = existing_id3_tag.end - existing_id3_tag.start;
 
@@ -89,26 +97,34 @@ where
 		if existing_id3_tag.end == file_context.stream_length
 			&& file_len == file_context.stream_length
 		{
-			let mut updated_stream_len = file_context.stream_length;
+			let Some(updated_stream_len) = file_context
+				.stream_length
+				.checked_sub(existing_tag_len)
+				.and_then(|len| len.checked_add(tag_chunk_size))
+			else {
+				return Err(TooMuchDataError.into());
+			};
+			let Some(updated_chunk_size) =
+				Size::try_from_u64(updated_stream_len - Size::CHUNK_HEADER_LEN)
+			else {
+				return Err(TooMuchDataError.into());
+			};
+
 			if tag.is_empty() {
-				updated_stream_len -= existing_tag_len;
 				file.truncate(existing_id3_tag.start)?;
 			} else {
 				file.seek(SeekFrom::Start(existing_id3_tag.start))?;
-				write_id3v2_chunk::<_, B>(tag, write_options, &mut file)?;
+				write_id3v2_chunk::<_, B, Size>(tag, write_options, &mut file)?;
 
 				if existing_tag_len > tag_chunk_size {
 					let remainder = existing_tag_len - tag_chunk_size;
-					updated_stream_len -= remainder;
 					file.truncate(existing_id3_tag.end - remainder)?;
-				} else {
-					updated_stream_len += tag_chunk_size - existing_tag_len;
 				}
 			}
 
-			// Update RIFF chunk size
+			// Update RIFF/FORM/FRM8 chunk size
 			file.seek(SeekFrom::Start(4))?;
-			file.write_u32::<B>((updated_stream_len as u32) - IFF_CHUNK_HEADER_SIZE)?;
+			updated_chunk_size.write::<_, B>(&mut file)?;
 
 			return Ok(());
 		}
@@ -130,17 +146,22 @@ where
 				return Ok(());
 			}
 
-			// - `IFF_CHUNK_HEADER_SIZE`, since we need at least `IFF_CHUNK_HEADER_SIZE` bytes to
+			// - `CHUNK_HEADER_LEN`, since we need at least `CHUNK_HEADER_LEN` bytes to
 			// write a `JUNK` chunk
-			if (existing_tag_len - u64::from(IFF_CHUNK_HEADER_SIZE)) >= tag_chunk_size {
+			if (existing_tag_len - Size::CHUNK_HEADER_LEN) >= tag_chunk_size {
 				let remainder = existing_tag_len - tag_chunk_size;
+				let Some(junk_chunk_size) = Size::try_from_u64(remainder - Size::CHUNK_HEADER_LEN)
+				else {
+					return Err(TooMuchDataError.into());
+				};
+
 				log::trace!("Existing tag large enough to overwrite (padding size: {remainder})");
 
 				file.seek(SeekFrom::Start(existing_id3_tag.start))?;
-				write_id3v2_chunk::<_, B>(tag, write_options, &mut file)?;
+				write_id3v2_chunk::<_, B, Size>(tag, write_options, &mut file)?;
 
 				file.write_all(&JUNK_CHUNK_NAME)?;
-				file.write_u32::<B>((remainder - u64::from(IFF_CHUNK_HEADER_SIZE)) as u32)?;
+				junk_chunk_size.write::<_, B>(&mut file)?;
 				return Ok(());
 			}
 		}
@@ -151,36 +172,37 @@ where
 		return Ok(());
 	}
 
-	let mut file_bytes = Cursor::new(Vec::with_capacity(file_context.stream_length as usize));
-	file.rewind()?;
-	file.read_to_end(file_bytes.get_mut())?;
-
-	let mut tag_bytes = Vec::new();
-	if !tag.is_empty() {
-		write_id3v2_chunk::<_, B>(tag, write_options, &mut tag_bytes)?;
+	// If we can't overwrite the existing tag, just write the new one at the end of the stream and
+	// strip out the old one. We have to rewrite the entire file anyway, might as well try to make
+	// future writes cheaper.
+	let mut insert_pos = file_context.stream_length;
+	if let Some(existing_id3_tag) = file_context.existing_id3_tag.clone() {
+		insert_pos -= existing_id3_tag.end - existing_id3_tag.start;
 	}
 
-	file_bytes.get_mut().splice(
-		file_context.stream_length as usize..file_context.stream_length as usize,
-		tag_bytes.iter().copied(),
-	);
+	let Some(updated_chunk_size) =
+		insert_pos
+			.checked_add(tag_chunk_size)
+			.and_then(|updated_stream_len| {
+				Size::try_from_u64(updated_stream_len - Size::CHUNK_HEADER_LEN)
+			})
+	else {
+		return Err(TooMuchDataError.into());
+	};
 
 	if let Some(existing_id3_tag) = file_context.existing_id3_tag {
-		file_context.stream_length -= existing_id3_tag.end - existing_id3_tag.start;
-		file_bytes
-			.get_mut()
-			.drain(existing_id3_tag.start as usize..existing_id3_tag.end as usize);
+		file.splice(existing_id3_tag, &[])?;
 	}
 
-	file_context.stream_length += tag_chunk_size;
+	if !tag.is_empty() {
+		let mut tag_bytes = Vec::with_capacity(tag_chunk_size as usize);
+		write_id3v2_chunk::<_, B, Size>(tag, write_options, &mut tag_bytes)?;
+		file.splice(insert_pos..insert_pos, &tag_bytes)?;
+	}
 
-	// Update RIFF chunk size
-	file_bytes.seek(SeekFrom::Start(4))?;
-	file_bytes.write_u32::<B>((file_context.stream_length as u32) - IFF_CHUNK_HEADER_SIZE)?;
-
-	file.rewind()?;
-	file.truncate(0)?;
-	file.write_all(file_bytes.get_ref())?;
+	// Update RIFF/FORM/FRM8 chunk size
+	file.seek(SeekFrom::Start(4))?;
+	updated_chunk_size.write::<_, B>(&mut file)?;
 
 	Ok(())
 }
@@ -190,7 +212,7 @@ struct IffFileContext {
 	existing_id3_tag: Option<Range<u64>>,
 }
 
-fn find_existing_id3v2_tag<F, B: ByteOrder>(
+fn find_existing_id3v2_tag<F, B, Size>(
 	file: &mut F,
 	file_len: u64,
 	format: FileType,
@@ -198,11 +220,10 @@ fn find_existing_id3v2_tag<F, B: ByteOrder>(
 ) -> Result<IffFileContext, FileParseError>
 where
 	F: FileLike,
+	B: ByteOrder,
+	Size: ChunkSize,
 {
-	// RIFF....WAVE
-	const FIRST_CHUNK_LEN: u64 = (IFF_CHUNK_HEADER_SIZE as u64) + 4;
-
-	let mut chunks = Chunks::<_, B>::new(file, file_len);
+	let mut chunks = Chunks::<_, B, Size>::new(file, file_len);
 
 	let Some(first_chunk) = chunks
 		.next(parse_options.parsing_mode)
@@ -211,7 +232,9 @@ where
 		return Err(UnknownFormatError.into());
 	};
 
-	let actual_stream_size = u64::from(first_chunk.size()) + u64::from(IFF_CHUNK_HEADER_SIZE);
+	let Some(actual_stream_size) = first_chunk.size().checked_add(Size::CHUNK_HEADER_LEN) else {
+		return Err(SizeMismatchError.into());
+	};
 
 	if file_len < actual_stream_size {
 		return Err(SizeMismatchError.into());
@@ -230,26 +253,27 @@ where
 	};
 
 	let file = chunks.into_inner();
-	file.seek(SeekFrom::Start(FIRST_CHUNK_LEN))?;
 
-	let mut chunks = Chunks::<_, B>::new(
-		file,
-		context.stream_length - u64::from(IFF_CHUNK_HEADER_SIZE),
-	);
+	// RIFF....WAVE / FORM....AIFF / FRM8........DSD
+	let first_chunk_len = Size::CHUNK_HEADER_LEN + 4;
+	file.seek(SeekFrom::Start(first_chunk_len))?;
+
+	let mut chunks =
+		Chunks::<_, B, Size>::new(file, context.stream_length.saturating_sub(first_chunk_len));
 	while let Some(chunk) = chunks
 		.next(parse_options.parsing_mode)
 		.map_err(|e| handle_chunk_error(format, e))?
 	{
 		if chunk.fourcc == CHUNK_NAME_UPPER || chunk.fourcc == CHUNK_NAME_LOWER {
-			// Need to add FIRST_CHUNK_LEN since we started the chunk reader at that offset
-			let chunk_start = chunk.start() + FIRST_CHUNK_LEN;
+			// Need to add `first_chunk_len` since we started the chunk reader at that offset
+			let chunk_start = chunk.start() + first_chunk_len;
 
 			// Can't trust the written chunk size, since some encoders don't handle padding
 			// correctly, see Chunks::skip(). Since skip detects invalid padding, we just let it
 			// do the work and figure out where we are in the file afterwards.
 			chunks.skip().map_err(|e| handle_chunk_error(format, e))?;
 
-			let chunk_end = chunks.stream_position() + FIRST_CHUNK_LEN;
+			let chunk_end = chunks.stream_position() + first_chunk_len;
 
 			log::debug!(
 				"Found existing ID3v2 chunk, size: {} bytes",

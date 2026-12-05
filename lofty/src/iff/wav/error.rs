@@ -17,6 +17,7 @@ pub struct WavParseError {
 		crate::iff::error::ChunkParseError,
 		crate::error::SizeMismatchError,
 		crate::error::UnknownFormatError,
+		crate::error::NotEnoughDataError,
 	))]
 	source: Box<dyn core::error::Error + Send + Sync + 'static>,
 }

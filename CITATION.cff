@@ -63,6 +63,15 @@ references:
         - name: "Sony Corporation"
     format: "Portable Document Format"
     url: "https://dsd-guide.com/sites/default/files/white-papers/DSFFileFormatSpec_E.pdf"
+  # == DFF ==
+  - type: standard
+    title: "Direct Stream Digital Interchange File Format, DSDIFF"
+    authors:
+        - name: "Phillips"
+    year: 2004
+    format: "Portable Document Format"
+    url: "https://sonicstudio.com/pdf/dsd/DSDIFF_1.5_Spec.pdf"
+    version: 1.5
   # == FLAC ==
   - type: standard
     title: "RFC 9639: Free Lossless Audio Codec (FLAC)"

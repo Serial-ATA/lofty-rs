@@ -4,5 +4,6 @@
 
 pub mod aiff;
 pub(crate) mod chunk;
+pub mod dff;
 pub mod error;
 pub mod wav;
