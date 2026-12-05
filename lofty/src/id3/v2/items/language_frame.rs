@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::content::verify_encoding;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -38,7 +38,11 @@ impl FrameConstraints for LanguageFrame {
 }
 
 impl LanguageFrame {
-	fn parse<R>(reader: &mut R, version: Id3v2Version) -> Result<Option<Self>, FrameParseError>
+	fn parse<R>(
+		reader: &mut R,
+		parse_mode: ParsingMode,
+		version: Id3v2Version,
+	) -> Result<Option<Self>, FrameParseError>
 	where
 		R: Read,
 	{
@@ -57,7 +61,9 @@ impl LanguageFrame {
 			..
 		} = decode_text(
 			reader,
-			TextDecodeOptions::new().encoding(encoding).terminated(true),
+			TextDecodeOptions::new(parse_mode)
+				.encoding(encoding)
+				.terminated(true),
 		)?;
 
 		// There are 3 possibilities for UTF-16 encoded frames:
@@ -82,7 +88,11 @@ impl LanguageFrame {
 		if let Some(endianness) = endianness {
 			(content, _) = utf16_decode_terminated_maybe_bom(reader, endianness)?;
 		} else {
-			content = decode_text(reader, TextDecodeOptions::new().encoding(encoding))?.content;
+			content = decode_text(
+				reader,
+				TextDecodeOptions::new(parse_mode).encoding(encoding),
+			)?
+			.content;
 		}
 
 		Ok(Some(Self {
@@ -205,13 +215,14 @@ impl<'a> CommentFrame<'a> {
 	/// * The encoding is not [`TextEncoding::Latin1`] or [`TextEncoding::UTF16`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
 	) -> Result<Option<Self>, FrameParseError>
 	where
 		R: Read,
 	{
-		let language_frame = match LanguageFrame::parse(reader, version) {
+		let language_frame = match LanguageFrame::parse(reader, parse_mode, version) {
 			Ok(Some(frame)) => frame,
 			Ok(None) => return Ok(None),
 			Err(mut e) => {
@@ -344,13 +355,14 @@ impl<'a> UnsynchronizedTextFrame<'a> {
 	/// * The encoding is not [`TextEncoding::Latin1`] or [`TextEncoding::UTF16`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
 	) -> Result<Option<Self>, FrameParseError>
 	where
 		R: Read,
 	{
-		let language_frame = match LanguageFrame::parse(reader, version) {
+		let language_frame = match LanguageFrame::parse(reader, parse_mode, version) {
 			Ok(Some(frame)) => frame,
 			Ok(None) => return Ok(None),
 			Err(mut e) => {

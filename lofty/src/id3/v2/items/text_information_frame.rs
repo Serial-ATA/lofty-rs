@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::content::verify_encoding;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -82,6 +82,7 @@ impl<'a> TextInformationFrame<'a> {
 	/// * The encoding is not [`TextEncoding::Latin1`] or [`TextEncoding::UTF16`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		id: FrameId<'a>,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
@@ -97,7 +98,10 @@ impl<'a> TextInformationFrame<'a> {
 			Ok(encoding) => encoding,
 			Err(e) => return Err(FrameParseError::new(Some(id.into_owned()), Box::new(e))),
 		};
-		let value = match decode_text(reader, TextDecodeOptions::new().encoding(encoding)) {
+		let value = match decode_text(
+			reader,
+			TextDecodeOptions::new(parse_mode).encoding(encoding),
+		) {
 			Ok(result) => result.content,
 			Err(e) => return Err(FrameParseError::new(Some(id.into_owned()), Box::new(e))),
 		};

@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::error::TooMuchDataError;
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -83,6 +83,7 @@ impl<'a> AttachedPictureFrame<'a> {
 	/// * The format is not "PNG" or "JPG"
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
 	) -> Result<Self, FrameParseError>
@@ -91,6 +92,7 @@ impl<'a> AttachedPictureFrame<'a> {
 	{
 		fn parse_inner<'a, R>(
 			reader: &mut R,
+			parse_mode: ParsingMode,
 			frame_flags: FrameFlags,
 			version: Id3v2Version,
 		) -> Result<AttachedPictureFrame<'a>, FrameParseError>
@@ -117,7 +119,7 @@ impl<'a> AttachedPictureFrame<'a> {
 			} else {
 				let mime_type_str = crate::util::text::decode_text(
 					reader,
-					TextDecodeOptions::new()
+					TextDecodeOptions::new(parse_mode)
 						.encoding(TextEncoding::Latin1)
 						.terminated(true),
 				)?
@@ -129,7 +131,9 @@ impl<'a> AttachedPictureFrame<'a> {
 
 			let description = crate::util::text::decode_text(
 				reader,
-				TextDecodeOptions::new().encoding(encoding).terminated(true),
+				TextDecodeOptions::new(parse_mode)
+					.encoding(encoding)
+					.terminated(true),
 			)?
 			.text_or_none()
 			.map(Cow::from);
@@ -152,7 +156,7 @@ impl<'a> AttachedPictureFrame<'a> {
 			})
 		}
 
-		parse_inner(reader, frame_flags, version).map_err(|mut e| {
+		parse_inner(reader, parse_mode, frame_flags, version).map_err(|mut e| {
 			e.set_id(FRAME_ID);
 			e
 		})

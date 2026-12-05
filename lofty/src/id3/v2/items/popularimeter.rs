@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
 use crate::id3::v2::{FrameFlags, FrameHeader, FrameId};
@@ -90,12 +90,17 @@ impl<'a> PopularimeterFrame<'a> {
 	///
 	/// * Email is improperly encoded
 	/// * `bytes` doesn't contain enough data
-	pub fn parse<R>(reader: &mut R, frame_flags: FrameFlags) -> Result<Self, FrameParseError>
+	pub fn parse<R>(
+		reader: &mut R,
+		parse_mode: ParsingMode,
+		frame_flags: FrameFlags,
+	) -> Result<Self, FrameParseError>
 	where
 		R: Read,
 	{
 		fn parse_inner<'a, R>(
 			reader: &mut R,
+			parse_mode: ParsingMode,
 			frame_flags: FrameFlags,
 		) -> Result<PopularimeterFrame<'a>, FrameParseError>
 		where
@@ -103,7 +108,7 @@ impl<'a> PopularimeterFrame<'a> {
 		{
 			let email = decode_text(
 				reader,
-				TextDecodeOptions::new()
+				TextDecodeOptions::new(parse_mode)
 					.encoding(TextEncoding::Latin1)
 					.terminated(true),
 			)?;
@@ -133,7 +138,7 @@ impl<'a> PopularimeterFrame<'a> {
 			})
 		}
 
-		parse_inner(reader, frame_flags).map_err(|mut e| {
+		parse_inner(reader, parse_mode, frame_flags).map_err(|mut e| {
 			e.set_id(FRAME_ID);
 			e
 		})

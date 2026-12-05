@@ -251,7 +251,7 @@ impl ChapterTableOfContentsFrame<'static> {
 
 		let id = decode_text(
 			reader,
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(parse_options.parsing_mode)
 				.encoding(TextEncoding::Latin1)
 				.terminated(true),
 		)?;
@@ -263,7 +263,7 @@ impl ChapterTableOfContentsFrame<'static> {
 		for _ in 0..entry_count {
 			let entry = decode_text(
 				reader,
-				TextDecodeOptions::new()
+				TextDecodeOptions::new(parse_options.parsing_mode)
 					.encoding(TextEncoding::Latin1)
 					.terminated(true),
 			)?;

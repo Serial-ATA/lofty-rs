@@ -196,7 +196,7 @@ impl ChapterFrame<'static> {
 
 		let id = decode_text(
 			reader,
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(parse_options.parsing_mode)
 				.encoding(TextEncoding::Latin1)
 				.terminated(true),
 		)?;

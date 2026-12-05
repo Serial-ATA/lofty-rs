@@ -1,3 +1,4 @@
+use lofty::config::ParsingMode;
 use lofty::id3::v2::FrameFlags;
 
 #[test_log::test]
@@ -10,6 +11,7 @@ fn unreachable1() {
 	let _local2_param0_helper1 = &mut (&data[..]);
 	let _ = lofty::id3::v2::ExtendedTextFrame::parse(
 		_local2_param0_helper1,
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		_local1,
 	);
@@ -27,7 +29,7 @@ fn overflow1() {
 	let _local1_param0_helper1 = &mut (&data[..]);
 	let _ = lofty::id3::v2::RelativeVolumeAdjustmentFrame::parse(
 		_local1_param0_helper1,
-		FrameFlags::default(),
 		_local0,
+		FrameFlags::default(),
 	);
 }

@@ -55,23 +55,28 @@ pub(super) fn parse_content<R: Read>(
 		"APIC" => {
 			verify_size::<AttachedPictureFrame<'_>>(id, size, version, parse_options.parsing_mode)?
 				.and_then(|_id| {
-					AttachedPictureFrame::parse(reader, flags, version).map(Frame::Picture)
+					AttachedPictureFrame::parse(reader, parse_options.parsing_mode, flags, version)
+						.map(Frame::Picture)
 				})
 		},
 		"TXXX" => {
 			verify_size::<ExtendedTextFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|_id| ExtendedTextFrame::parse(reader, flags, version))
+				.and_then(|_id| {
+					ExtendedTextFrame::parse(reader, parse_options.parsing_mode, flags, version)
+				})
 				.transpose()?
 				.map(Frame::UserText)
 		},
 		"WXXX" => {
 			verify_size::<ExtendedUrlFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|_id| ExtendedUrlFrame::parse(reader, flags, version))
+				.and_then(|_id| {
+					ExtendedUrlFrame::parse(reader, parse_options.parsing_mode, flags, version)
+				})
 				.transpose()?
 				.map(Frame::UserUrl)
 		},
 		"COMM" => verify_size::<CommentFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-			.and_then(|_id| CommentFrame::parse(reader, flags, version))
+			.and_then(|_id| CommentFrame::parse(reader, parse_options.parsing_mode, flags, version))
 			.transpose()?
 			.map(Frame::Comment),
 		"USLT" => verify_size::<UnsynchronizedTextFrame<'_>>(
@@ -80,12 +85,16 @@ pub(super) fn parse_content<R: Read>(
 			version,
 			parse_options.parsing_mode,
 		)?
-		.and_then(|_id| UnsynchronizedTextFrame::parse(reader, flags, version))
+		.and_then(|_id| {
+			UnsynchronizedTextFrame::parse(reader, parse_options.parsing_mode, flags, version)
+		})
 		.transpose()?
 		.map(Frame::UnsynchronizedText),
 		"TIPL" | "TMCL" => {
 			verify_size::<KeyValueFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|id| KeyValueFrame::parse(reader, id, flags, version))
+				.and_then(|id| {
+					KeyValueFrame::parse(reader, parse_options.parsing_mode, id, flags, version)
+				})
 				.transpose()?
 				.map(Frame::KeyValue)
 		},
@@ -95,7 +104,7 @@ pub(super) fn parse_content<R: Read>(
 			version,
 			parse_options.parsing_mode,
 		)?
-		.and_then(|_id| UniqueFileIdentifierFrame::parse(reader, flags, parse_options.parsing_mode))
+		.and_then(|_id| UniqueFileIdentifierFrame::parse(reader, parse_options.parsing_mode, flags))
 		.transpose()?
 		.map(Frame::UniqueFileIdentifier),
 		"RVA2" => verify_size::<RelativeVolumeAdjustmentFrame<'_>>(
@@ -105,12 +114,12 @@ pub(super) fn parse_content<R: Read>(
 			parse_options.parsing_mode,
 		)?
 		.and_then(|_id| {
-			RelativeVolumeAdjustmentFrame::parse(reader, flags, parse_options.parsing_mode)
+			RelativeVolumeAdjustmentFrame::parse(reader, parse_options.parsing_mode, flags)
 		})
 		.transpose()?
 		.map(Frame::RelativeVolumeAdjustment),
 		"OWNE" => verify_size::<OwnershipFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-			.and_then(|_id| OwnershipFrame::parse(reader, flags))
+			.and_then(|_id| OwnershipFrame::parse(reader, parse_options.parsing_mode, flags))
 			.transpose()?
 			.map(Frame::Ownership),
 		"ETCO" => {
@@ -120,18 +129,26 @@ pub(super) fn parse_content<R: Read>(
 				.map(Frame::EventTimingCodes)
 		},
 		"PRIV" => verify_size::<PrivateFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-			.and_then(|_id| PrivateFrame::parse(reader, flags))
+			.and_then(|_id| PrivateFrame::parse(reader, parse_options.parsing_mode, flags))
 			.transpose()?
 			.map(Frame::Private),
 		"TDEN" | "TDOR" | "TDRC" | "TDRL" | "TDTG" => {
 			verify_size::<TimestampFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|id| TimestampFrame::parse(reader, id, flags, parse_options.parsing_mode))
+				.and_then(|id| TimestampFrame::parse(reader, parse_options.parsing_mode, id, flags))
 				.transpose()?
 				.map(Frame::Timestamp)
 		},
 		i if i.starts_with('T') => {
 			verify_size::<TextInformationFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|id| TextInformationFrame::parse(reader, id, flags, version))
+				.and_then(|id| {
+					TextInformationFrame::parse(
+						reader,
+						parse_options.parsing_mode,
+						id,
+						flags,
+						version,
+					)
+				})
 				.transpose()?
 				.map(Frame::Text)
 		},
@@ -139,19 +156,30 @@ pub(super) fn parse_content<R: Read>(
 		// WFED (Podcast URL), GRP1 (Grouping), MVNM (Movement Name), MVIN (Movement Number)
 		"GRP1" | "MVNM" | "MVIN" => {
 			verify_size::<TextInformationFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|id| TextInformationFrame::parse(reader, id, flags, version))
+				.and_then(|id| {
+					TextInformationFrame::parse(
+						reader,
+						parse_options.parsing_mode,
+						id,
+						flags,
+						version,
+					)
+				})
 				.transpose()?
 				.map(Frame::Text)
 		},
 		i if i.starts_with('W') => {
 			verify_size::<UrlLinkFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|id| UrlLinkFrame::parse(reader, id, flags))
+				.and_then(|id| UrlLinkFrame::parse(reader, parse_options.parsing_mode, id, flags))
 				.transpose()?
 				.map(Frame::Url)
 		},
 		"POPM" => {
 			verify_size::<PopularimeterFrame<'_>>(id, size, version, parse_options.parsing_mode)?
-				.and_then(|_id| PopularimeterFrame::parse(reader, flags).map(Frame::Popularimeter))
+				.and_then(|_id| {
+					PopularimeterFrame::parse(reader, parse_options.parsing_mode, flags)
+						.map(Frame::Popularimeter)
+				})
 		},
 		"CHAP" => verify_size::<ChapterFrame<'_>>(id, size, version, parse_options.parsing_mode)?
 			.and_then(|_id| {

@@ -57,6 +57,7 @@ fn test_downgrade_utf8_for_id3v23_1() {
 
 	let f2 = TextInformationFrame::parse(
 		&mut &data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TPE1")),
 		FrameFlags::default(),
 		Id3v2Version::V3,
@@ -90,10 +91,14 @@ fn test_downgrade_utf8_for_id3v23_2() {
 		.unwrap();
 	assert_eq!(data.len(), 1 + 3 + 2 + 2 + 6 + 2); // NOTE: This does not include frame headers like TagLib does
 
-	let f2 =
-		UnsynchronizedTextFrame::parse(&mut &data[..], FrameFlags::default(), Id3v2Version::V3)
-			.unwrap()
-			.unwrap();
+	let f2 = UnsynchronizedTextFrame::parse(
+		&mut &data[..],
+		ParsingMode::Strict,
+		FrameFlags::default(),
+		Id3v2Version::V3,
+	)
+	.unwrap()
+	.unwrap();
 
 	assert_eq!(f2.content, String::from("Foo"));
 	assert_eq!(f2.encoding, TextEncoding::UTF16);
@@ -116,6 +121,7 @@ fn test_utf16be_delimiter() {
 	assert_eq!(data, no_bom_be_data);
 	f = TextInformationFrame::parse(
 		&mut &data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TIT2")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -145,6 +151,7 @@ fn test_utf16_delimiter() {
 	assert_eq!(data, single_bom_le_data);
 	f = TextInformationFrame::parse(
 		&mut &data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TIT2")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -158,6 +165,7 @@ fn test_utf16_delimiter() {
                               B\0a\0r\0";
 	f = TextInformationFrame::parse(
 		&mut &multi_bom_le_data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TIT2")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -171,6 +179,7 @@ fn test_utf16_delimiter() {
                               \0B\0a\0r";
 	f = TextInformationFrame::parse(
 		&mut &multi_bom_be_data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TIT2")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -184,6 +193,7 @@ fn test_utf16_delimiter() {
 							  \0B\0a\0r";
 	f = TextInformationFrame::parse(
 		&mut &single_bom_be_data[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TIT2")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -220,6 +230,7 @@ fn test_parse_apic() {
 	\x01\
 	d\x00\
 	\x00"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -239,6 +250,7 @@ fn test_parse_apic_utf16_bom() {
 	\x01\x69\x6d\x61\x67\x65\
 	\x2f\x6a\x70\x65\x67\x00\x00\xfe\xff\x00\x63\x00\x6f\x00\x76\x00\
 	\x65\x00\x72\x00\x2e\x00\x6a\x00\x70\x00\x67\x00\x00\xff\xd8\xff"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -259,6 +271,7 @@ fn test_parse_apicv22() {
 	\x01\
 	d\x00\
 	\x00"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V2,
 	)
@@ -304,6 +317,7 @@ fn test_parse_geob() {
 	f\x00\
 	d\x00\
 	\x00",
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap();
@@ -340,6 +354,7 @@ fn test_parse_popm() {
 	email@example.com\x00\
 	\x02\
 	\x00\x00\x00\x03"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap();
@@ -354,6 +369,7 @@ fn test_parse_popm_without_counter() {
 		&mut &b"\
 	email@example.com\x00\
 	\x02"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap();
@@ -421,8 +437,8 @@ fn test_parse_relative_volume_frame() {
     \x00\x0F\
     \x08\
     \x45"[..],
-		FrameFlags::default(),
 		ParsingMode::Strict,
+		FrameFlags::default(),
 	)
 	.unwrap()
 	.unwrap();
@@ -473,8 +489,8 @@ fn test_parse_unique_file_identifier_frame() {
 		&mut &b"\
 	owner\x00\
 	\x00\x01\x02"[..],
-		FrameFlags::default(),
 		ParsingMode::Strict,
+		FrameFlags::default(),
 	)
 	.unwrap()
 	.unwrap();
@@ -489,8 +505,8 @@ fn test_parse_empty_unique_file_identifier_frame() {
 		&mut &b"\
 	\x00\
 	"[..],
-		FrameFlags::default(),
 		ParsingMode::Strict,
+		FrameFlags::default(),
 	);
 
 	// NOTE: TagLib considers a missing owner to be valid, we do not
@@ -513,6 +529,7 @@ owner\x00\
 fn test_parse_url_link_frame() {
 	let f = UrlLinkFrame::parse(
 		&mut &b"http://example.com"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("WPUB")),
 		FrameFlags::default(),
 	)
@@ -525,6 +542,7 @@ fn test_parse_url_link_frame() {
 fn test_render_url_link_frame() {
 	let f = UrlLinkFrame::parse(
 		&mut &b"http://example.com"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("WPUB")),
 		FrameFlags::default(),
 	)
@@ -543,6 +561,7 @@ fn test_parse_user_url_link_frame() {
 	\x00\
 	foo\x00\
 	http://example.com"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -578,6 +597,7 @@ fn test_parse_ownership_frame() {
         GBP1.99\x00\
 		20120905\
 		Beatport"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap()
@@ -620,6 +640,7 @@ Example\x00\
 \x00\x00\x04\xd2\
 Lyrics\x00\
 \x00\x00\x11\xd7",
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap();
@@ -650,6 +671,7 @@ fn test_parse_synchronized_lyrics_frame_with_empty_description() {
 	\x00\x00\x04\xd2\
 	Lyrics\x00\
 	\x00\x00\x11\xd7",
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap();
@@ -754,6 +776,7 @@ fn test_parse_comments_frame() {
 								deu\
 								Description\x00\
 								Text"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -799,6 +822,7 @@ fn test_parse_private_frame() {
 		&mut &b"\
 	WM/Provider\x00\
 	TL"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 	)
 	.unwrap()
@@ -827,6 +851,7 @@ fn test_parse_user_text_identification_frame() {
 	\x00\
 	\x00\
 	Text"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -841,6 +866,7 @@ fn test_parse_user_text_identification_frame() {
 	\x00\
 	Description\x00\
 	Text"[..],
+		ParsingMode::Strict,
 		FrameFlags::default(),
 		Id3v2Version::V4,
 	)
@@ -935,6 +961,7 @@ fn test_update_genre_23_1() {
 	let frame_value = TextInformationFrame::parse(
 		&mut &b"\x00\
 	(22)Death Metal"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TCON")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -958,6 +985,7 @@ fn test_update_genre23_2() {
 	let frame_value = TextInformationFrame::parse(
 		&mut &b"\x00\
 	(4)Eurodisco"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TCON")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -982,6 +1010,7 @@ fn test_update_genre23_3() {
 	let frame_value = TextInformationFrame::parse(
 		&mut &b"\x00\
 	(9)(138)Viking Metal"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TCON")),
 		FrameFlags::default(),
 		Id3v2Version::V4,
@@ -1009,6 +1038,7 @@ fn test_update_genre_24() {
 	let frame_value = TextInformationFrame::parse(
 		&mut &b"\x00\
 	14\0Eurodisco"[..],
+		ParsingMode::Strict,
 		FrameId::Valid(Cow::Borrowed("TCON")),
 		FrameFlags::default(),
 		Id3v2Version::V4,

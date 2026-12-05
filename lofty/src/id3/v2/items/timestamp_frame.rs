@@ -77,9 +77,9 @@ impl<'a> TimestampFrame<'a> {
 	#[allow(clippy::never_loop)]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		id: FrameId<'a>,
 		frame_flags: FrameFlags,
-		parse_mode: ParsingMode,
 	) -> Result<Option<Self>, FrameParseError>
 	where
 		R: Read,
@@ -97,7 +97,10 @@ impl<'a> TimestampFrame<'a> {
 			Err(_) => return Ok(None),
 		};
 
-		let value = match decode_text(reader, TextDecodeOptions::new().encoding(encoding)) {
+		let value = match decode_text(
+			reader,
+			TextDecodeOptions::new(parse_mode).encoding(encoding),
+		) {
 			Ok(value) => value.content,
 			Err(e) => return Err(FrameParseError::new(Some(id.into_owned()), Box::new(e))),
 		};
