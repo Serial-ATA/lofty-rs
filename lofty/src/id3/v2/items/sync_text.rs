@@ -1,4 +1,4 @@
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::error::TooMuchDataError;
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -185,9 +185,14 @@ impl SynchronizedTextFrame<'_> {
 	///
 	/// [`TextDecodingError`]: crate::error::TextDecodingError
 	#[allow(clippy::missing_panics_doc)] // Infallible
-	pub fn parse(data: &[u8], frame_flags: FrameFlags) -> Result<Self, FrameParseError> {
+	pub fn parse(
+		data: &[u8],
+		parse_mode: ParsingMode,
+		frame_flags: FrameFlags,
+	) -> Result<Self, FrameParseError> {
 		fn parse_inner<'a>(
 			data: &[u8],
+			parse_mode: ParsingMode,
 			frame_flags: FrameFlags,
 		) -> Result<SynchronizedTextFrame<'a>, FrameParseError> {
 			if data.len() < 7 {
@@ -209,7 +214,9 @@ impl SynchronizedTextFrame<'_> {
 				..
 			} = decode_text(
 				&mut cursor,
-				TextDecodeOptions::new().encoding(encoding).terminated(true),
+				TextDecodeOptions::new(parse_mode)
+					.encoding(encoding)
+					.terminated(true),
 			)?;
 
 			// There are 3 possibilities for UTF-16 encoded frames:
@@ -245,7 +252,9 @@ impl SynchronizedTextFrame<'_> {
 				} else {
 					let decoded_text = decode_text(
 						&mut cursor,
-						TextDecodeOptions::new().encoding(encoding).terminated(true),
+						TextDecodeOptions::new(parse_mode)
+							.encoding(encoding)
+							.terminated(true),
 					)?;
 					pos += decoded_text.bytes_read as u64;
 
@@ -274,7 +283,7 @@ impl SynchronizedTextFrame<'_> {
 			})
 		}
 
-		parse_inner(data, frame_flags).map_err(|mut e| {
+		parse_inner(data, parse_mode, frame_flags).map_err(|mut e| {
 			e.set_id(FRAME_ID);
 			e
 		})
@@ -327,7 +336,7 @@ impl SynchronizedTextFrame<'_> {
 
 #[cfg(test)]
 mod tests {
-	use crate::config::WriteOptions;
+	use crate::config::{ParsingMode, WriteOptions};
 	use crate::id3::v2::{
 		FrameFlags, FrameHeader, SyncTextContentType, SynchronizedTextFrame, TimestampFormat,
 	};
@@ -355,7 +364,9 @@ mod tests {
 	fn sylt_decode() {
 		let cont = crate::tag::utils::test_utils::read_path("tests/tags/assets/id3v2/test.sylt");
 
-		let parsed_sylt = SynchronizedTextFrame::parse(&cont, FrameFlags::default()).unwrap();
+		let parsed_sylt =
+			SynchronizedTextFrame::parse(&cont, ParsingMode::Strict, FrameFlags::default())
+				.unwrap();
 
 		assert_eq!(parsed_sylt, expected(TextEncoding::Latin1));
 	}
@@ -377,7 +388,9 @@ mod tests {
 		let cont =
 			crate::tag::utils::test_utils::read_path("tests/tags/assets/id3v2/test_utf16.sylt");
 
-		let parsed_sylt = SynchronizedTextFrame::parse(&cont, FrameFlags::default()).unwrap();
+		let parsed_sylt =
+			SynchronizedTextFrame::parse(&cont, ParsingMode::Strict, FrameFlags::default())
+				.unwrap();
 
 		assert_eq!(parsed_sylt, expected(TextEncoding::UTF16));
 	}

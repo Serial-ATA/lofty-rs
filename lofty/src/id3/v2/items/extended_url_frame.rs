@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::content::verify_encoding;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -97,6 +97,7 @@ impl<'a> ExtendedUrlFrame<'a> {
 	/// * The encoding is not [`TextEncoding::Latin1`] or [`TextEncoding::UTF16`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
 	) -> Result<Option<Self>, FrameParseError>
@@ -105,6 +106,7 @@ impl<'a> ExtendedUrlFrame<'a> {
 	{
 		fn parse_inner<'a, R>(
 			reader: &mut R,
+			parse_mode: ParsingMode,
 			frame_flags: FrameFlags,
 			version: Id3v2Version,
 		) -> Result<Option<ExtendedUrlFrame<'a>>, FrameParseError>
@@ -118,12 +120,14 @@ impl<'a> ExtendedUrlFrame<'a> {
 			let encoding = verify_encoding(encoding_byte, version)?;
 			let description = decode_text(
 				reader,
-				TextDecodeOptions::new().encoding(encoding).terminated(true),
+				TextDecodeOptions::new(parse_mode)
+					.encoding(encoding)
+					.terminated(true),
 			)?
 			.content;
 			let content = decode_text(
 				reader,
-				TextDecodeOptions::new().encoding(TextEncoding::Latin1),
+				TextDecodeOptions::new(parse_mode).encoding(TextEncoding::Latin1),
 			)?
 			.content;
 
@@ -136,7 +140,7 @@ impl<'a> ExtendedUrlFrame<'a> {
 			}))
 		}
 
-		parse_inner(reader, frame_flags, version).map_err(|mut e| {
+		parse_inner(reader, parse_mode, frame_flags, version).map_err(|mut e| {
 			e.set_id(FRAME_ID);
 			e
 		})

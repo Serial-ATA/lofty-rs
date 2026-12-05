@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::content::verify_encoding;
 use crate::id3::v2::frame::error::FrameEncodingError;
@@ -75,6 +75,7 @@ impl<'a> KeyValueFrame<'a> {
 	/// * The encoding is not [`TextEncoding::Latin1`] or [`TextEncoding::UTF16`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		id: FrameId<'a>,
 		frame_flags: FrameFlags,
 		version: Id3v2Version,
@@ -94,7 +95,9 @@ impl<'a> KeyValueFrame<'a> {
 
 		let mut values = Vec::new();
 
-		let mut text_decode_options = TextDecodeOptions::new().encoding(encoding).terminated(true);
+		let mut text_decode_options = TextDecodeOptions::new(parse_mode)
+			.encoding(encoding)
+			.terminated(true);
 
 		// We have to read the first key/value pair separately because it may be the only string with a BOM
 
@@ -178,7 +181,7 @@ impl KeyValueFrame<'_> {
 
 #[cfg(test)]
 mod tests {
-	use crate::config::WriteOptions;
+	use crate::config::{ParsingMode, WriteOptions};
 	use crate::id3::v2::{FrameFlags, FrameHeader, FrameId, Id3v2Version, KeyValueFrame};
 	use crate::util::text::TextEncoding;
 
@@ -203,6 +206,7 @@ mod tests {
 
 		let parsed_tipl = KeyValueFrame::parse(
 			&mut &cont[..],
+			ParsingMode::Strict,
 			FRAME_ID,
 			FrameFlags::default(),
 			Id3v2Version::V4,
@@ -232,6 +236,7 @@ mod tests {
 
 		let parsed_tipl = KeyValueFrame::parse(
 			&mut &cont[..],
+			ParsingMode::Strict,
 			FRAME_ID,
 			FrameFlags::default(),
 			Id3v2Version::V4,

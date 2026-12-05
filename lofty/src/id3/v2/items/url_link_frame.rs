@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
 use crate::id3::v2::{FrameFlags, FrameHeader, FrameId};
@@ -69,6 +69,7 @@ impl<'a> UrlLinkFrame<'a> {
 	/// * Unable to decode the text as [`TextEncoding::Latin1`]
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		id: FrameId<'a>,
 		frame_flags: FrameFlags,
 	) -> Result<Option<Self>, FrameParseError>
@@ -77,7 +78,7 @@ impl<'a> UrlLinkFrame<'a> {
 	{
 		let url = match decode_text(
 			reader,
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(parse_mode)
 				.encoding(TextEncoding::Latin1)
 				.terminated(true),
 		) {

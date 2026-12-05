@@ -1,4 +1,4 @@
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
 use crate::id3::v2::{FrameFlags, FrameHeader, FrameId};
@@ -128,7 +128,11 @@ impl AudioTextFrame<'_> {
 	///
 	/// * Not enough data
 	/// * Improperly encoded text
-	pub fn parse(bytes: &[u8], frame_flags: FrameFlags) -> Result<Self, FrameParseError> {
+	pub fn parse(
+		bytes: &[u8],
+		parse_mode: ParsingMode,
+		frame_flags: FrameFlags,
+	) -> Result<Self, FrameParseError> {
 		if bytes.len() < 4 {
 			return Err(FrameParseError::undersized(FRAME_ID));
 		}
@@ -138,7 +142,7 @@ impl AudioTextFrame<'_> {
 
 		let mime_type = decode_text(
 			content,
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(parse_mode)
 				.encoding(TextEncoding::Latin1)
 				.terminated(true),
 		)?
@@ -148,7 +152,9 @@ impl AudioTextFrame<'_> {
 
 		let equivalent_text = decode_text(
 			content,
-			TextDecodeOptions::new().encoding(encoding).terminated(true),
+			TextDecodeOptions::new(parse_mode)
+				.encoding(encoding)
+				.terminated(true),
 		)?
 		.content;
 
@@ -249,13 +255,11 @@ pub fn scramble(audio_data: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-	use crate::TextEncoding;
-	use crate::config::WriteOptions;
-	use crate::id3::v2::{AudioTextFrame, AudioTextFrameFlags, FrameFlags};
+	use super::*;
 
 	fn expected() -> AudioTextFrame<'static> {
 		AudioTextFrame {
-			header: super::FrameHeader::new(super::FRAME_ID, FrameFlags::default()),
+			header: FrameHeader::new(FRAME_ID, FrameFlags::default()),
 			encoding: TextEncoding::Latin1,
 			mime_type: String::from("audio/mpeg"),
 			flags: AudioTextFrameFlags { scrambling: false },
@@ -272,7 +276,8 @@ mod tests {
 
 		let cont = crate::tag::utils::test_utils::read_path("tests/tags/assets/id3v2/test.atxt");
 
-		let parsed_atxt = AudioTextFrame::parse(&cont, FrameFlags::default()).unwrap();
+		let parsed_atxt =
+			AudioTextFrame::parse(&cont, ParsingMode::Strict, FrameFlags::default()).unwrap();
 
 		assert_eq!(parsed_atxt, expected);
 	}

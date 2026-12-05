@@ -5,7 +5,7 @@ pub(in crate::id3::v2) mod tests;
 use super::frame::list::FrameList;
 use super::frame::{EMPTY_CONTENT_DESCRIPTOR, Frame};
 use super::header::{Id3v2TagFlags, Id3v2Version};
-use crate::config::{WriteOptions, global_options};
+use crate::config::{ParsingMode, WriteOptions, global_options};
 use crate::error::{FileEncodingError, TagEncodingError};
 use crate::id3::v1::GENRES;
 use crate::id3::v2::frame::MUSICBRAINZ_UFID_OWNER;
@@ -785,7 +785,7 @@ fn handle_tag_split(tag: &mut Tag, frame: &mut Frame<'_>) -> bool {
 			let mut identifier = Cursor::new(identifier);
 			let Ok(recording_id) = decode_text(
 				&mut identifier,
-				TextDecodeOptions::new().encoding(TextEncoding::Latin1),
+				TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::Latin1),
 			) else {
 				return FRAME_RETAINED;
 			};

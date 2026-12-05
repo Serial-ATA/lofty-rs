@@ -1,3 +1,5 @@
+use crate::config::ParsingMode;
+
 use std::io::Read;
 use std::str::Utf8Error;
 use std::string::{FromUtf8Error, FromUtf16Error};
@@ -277,13 +279,19 @@ impl DecodeTextResult {
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct TextDecodeOptions {
 	pub encoding: TextEncoding,
+	pub parse_mode: ParsingMode,
 	pub terminated: bool,
 	pub bom: [u8; 2],
 }
 
 impl TextDecodeOptions {
-	pub(crate) fn new() -> Self {
-		Self::default()
+	pub(crate) fn new(parse_mode: ParsingMode) -> Self {
+		Self {
+			encoding: TextEncoding::UTF8,
+			parse_mode,
+			terminated: false,
+			bom: [0, 0],
+		}
 	}
 
 	pub(crate) fn encoding(mut self, encoding: TextEncoding) -> Self {
@@ -299,16 +307,6 @@ impl TextDecodeOptions {
 	pub(crate) fn bom(mut self, bom: [u8; 2]) -> Self {
 		self.bom = bom;
 		self
-	}
-}
-
-impl Default for TextDecodeOptions {
-	fn default() -> Self {
-		Self {
-			encoding: TextEncoding::UTF8,
-			terminated: false,
-			bom: [0, 0],
-		}
 	}
 }
 
@@ -362,7 +360,11 @@ where
 			}
 
 			if raw_bytes.len() % 2 != 0 {
-				return Err(TextDecodingError::utf16_odd_length());
+				if options.parse_mode == ParsingMode::Strict {
+					return Err(TextDecodingError::utf16_odd_length());
+				}
+
+				log::warn!("encountered a misaligned UTF-16 string");
 			}
 
 			if options.bom == [0, 0] {
@@ -575,7 +577,7 @@ pub(crate) fn ascii_number(input: &[u8]) -> (usize, u64) {
 
 #[cfg(test)]
 mod tests {
-	use crate::util::text::{TextDecodeOptions, TextEncoding};
+	use super::*;
 	use std::io::Cursor;
 
 	const TEST_STRING: &str = "l\u{00f8}ft\u{00a5}";
@@ -598,14 +600,14 @@ mod tests {
 			&mut Cursor::new(&[
 				0xFE, 0xFF, 0x00, 0x6C, 0x00, 0xF8, 0x00, 0x66, 0x00, 0x74, 0x00, 0xA5, 0x00, 0x00,
 			]),
-			TextDecodeOptions::new().encoding(TextEncoding::UTF16),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF16),
 		)
 		.unwrap();
 		let le_utf16_decode = super::decode_text(
 			&mut Cursor::new(&[
 				0xFF, 0xFE, 0x6C, 0x00, 0xF8, 0x00, 0x66, 0x00, 0x74, 0x00, 0xA5, 0x00, 0x00, 0x00,
 			]),
-			TextDecodeOptions::new().encoding(TextEncoding::UTF16),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF16),
 		)
 		.unwrap();
 
@@ -615,7 +617,7 @@ mod tests {
 
 		let utf8_decode = super::decode_text(
 			&mut TEST_STRING.as_bytes(),
-			TextDecodeOptions::new().encoding(TextEncoding::UTF8),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF8),
 		)
 		.unwrap();
 
@@ -624,7 +626,7 @@ mod tests {
 				0x00, 0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
 				0x00, 0x02,
 			]),
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(ParsingMode::Strict)
 				.encoding(TextEncoding::UTF8)
 				.terminated(true),
 		)
@@ -678,5 +680,49 @@ mod tests {
 			.unwrap();
 
 		assert_eq!(utf8_encode.as_slice(), TEST_STRING.as_bytes());
+	}
+
+	#[test_log::test]
+	fn misaligned_utf16() {
+		// "Hi" with a trailing null byte
+		let text = [0xFE, 0xFF, 0, b'H', 0, b'i', 0, 0, 0];
+
+		let result = decode_text(
+			&mut &text[..],
+			TextDecodeOptions::new(ParsingMode::BestAttempt).encoding(TextEncoding::UTF16),
+		)
+		.unwrap();
+		assert_eq!(result.content, "Hi");
+		assert_eq!(result.bom, [0xFE, 0xFF]);
+
+		decode_text(
+			&mut &text[..],
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF16),
+		)
+		.unwrap_err();
+	}
+
+	#[test_log::test]
+	fn trims_nulls() {
+		let result = decode_text(
+			&mut b"Test\0\0\0\0".as_slice(),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF8),
+		)
+		.unwrap();
+		assert_eq!(result.content, "Test");
+
+		let result = decode_text(
+			&mut b"\xFE\xFF\0T\0e\0s\0t\0\0\0\0".as_slice(),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF16),
+		)
+		.unwrap();
+		assert_eq!(result.content, "Test");
+
+		let result = decode_text(
+			&mut b"\0T\0e\0s\0t\0\0\0\0".as_slice(),
+			TextDecodeOptions::new(ParsingMode::Strict).encoding(TextEncoding::UTF16BE),
+		)
+		.unwrap();
+		assert_eq!(result.content, "Test");
 	}
 }

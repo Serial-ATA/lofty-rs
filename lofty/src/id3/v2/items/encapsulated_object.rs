@@ -1,4 +1,4 @@
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
 use crate::id3::v2::{FrameFlags, FrameHeader, FrameId};
@@ -66,7 +66,11 @@ impl GeneralEncapsulatedObject<'_> {
 	/// # Errors
 	///
 	/// This function will return an error if at any point it's unable to parse the data
-	pub fn parse(data: &[u8], frame_flags: FrameFlags) -> Result<Self, FrameParseError> {
+	pub fn parse(
+		data: &[u8],
+		parse_mode: ParsingMode,
+		frame_flags: FrameFlags,
+	) -> Result<Self, FrameParseError> {
 		if data.len() < 4 {
 			return Err(FrameParseError::undersized(FRAME_ID));
 		}
@@ -77,12 +81,14 @@ impl GeneralEncapsulatedObject<'_> {
 
 		let mime_type = decode_text(
 			&mut cursor,
-			TextDecodeOptions::new()
+			TextDecodeOptions::new(parse_mode)
 				.encoding(TextEncoding::Latin1)
 				.terminated(true),
 		)?;
 
-		let text_decode_options = TextDecodeOptions::new().encoding(encoding).terminated(true);
+		let text_decode_options = TextDecodeOptions::new(parse_mode)
+			.encoding(encoding)
+			.terminated(true);
 
 		let file_name = decode_text(&mut cursor, text_decode_options)?;
 		let descriptor = decode_text(&mut cursor, text_decode_options)?;
@@ -144,13 +150,11 @@ impl GeneralEncapsulatedObject<'_> {
 
 #[cfg(test)]
 mod tests {
-	use crate::config::WriteOptions;
-	use crate::id3::v2::{FrameFlags, FrameHeader, GeneralEncapsulatedObject};
-	use crate::util::text::TextEncoding;
+	use super::*;
 
 	fn expected() -> GeneralEncapsulatedObject<'static> {
 		GeneralEncapsulatedObject {
-			header: FrameHeader::new(super::FRAME_ID, FrameFlags::default()),
+			header: FrameHeader::new(FRAME_ID, FrameFlags::default()),
 			encoding: TextEncoding::Latin1,
 			mime_type: Some(String::from("audio/mpeg")),
 			file_name: Some(String::from("a.mp3")),
@@ -167,7 +171,9 @@ mod tests {
 
 		let cont = crate::tag::utils::test_utils::read_path("tests/tags/assets/id3v2/test.geob");
 
-		let parsed_geob = GeneralEncapsulatedObject::parse(&cont, FrameFlags::default()).unwrap();
+		let parsed_geob =
+			GeneralEncapsulatedObject::parse(&cont, ParsingMode::Strict, FrameFlags::default())
+				.unwrap();
 
 		assert_eq!(parsed_geob, expected);
 	}

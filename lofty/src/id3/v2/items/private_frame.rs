@@ -1,5 +1,5 @@
 use super::FrameConstraints;
-use crate::config::WriteOptions;
+use crate::config::{ParsingMode, WriteOptions};
 use crate::id3::v2::error::FrameParseError;
 use crate::id3::v2::frame::error::FrameEncodingError;
 use crate::id3::v2::{FrameFlags, FrameHeader, FrameId};
@@ -68,6 +68,7 @@ impl<'a> PrivateFrame<'a> {
 	/// * Failure to read from `reader`
 	pub fn parse<R>(
 		reader: &mut R,
+		parse_mode: ParsingMode,
 		frame_flags: FrameFlags,
 	) -> Result<Option<Self>, FrameParseError>
 	where
@@ -75,6 +76,7 @@ impl<'a> PrivateFrame<'a> {
 	{
 		fn parse_inner<'a, R>(
 			reader: &mut R,
+			parse_mode: ParsingMode,
 			frame_flags: FrameFlags,
 		) -> Result<Option<PrivateFrame<'a>>, FrameParseError>
 		where
@@ -82,7 +84,7 @@ impl<'a> PrivateFrame<'a> {
 		{
 			let Ok(owner) = decode_text(
 				reader,
-				TextDecodeOptions::new()
+				TextDecodeOptions::new(parse_mode)
 					.encoding(TextEncoding::Latin1)
 					.terminated(true),
 			) else {
@@ -102,7 +104,7 @@ impl<'a> PrivateFrame<'a> {
 			}))
 		}
 
-		parse_inner(reader, frame_flags).map_err(|mut e| {
+		parse_inner(reader, parse_mode, frame_flags).map_err(|mut e| {
 			e.set_id(FRAME_ID);
 			e
 		})
@@ -145,8 +147,7 @@ impl PrivateFrame<'_> {
 
 #[cfg(test)]
 mod tests {
-	use crate::config::WriteOptions;
-	use crate::id3::v2::{FrameFlags, PrivateFrame};
+	use super::*;
 
 	fn expected() -> PrivateFrame<'static> {
 		PrivateFrame::new("foo@bar.com", String::from("some data").into_bytes())
@@ -156,9 +157,10 @@ mod tests {
 	fn priv_decode() {
 		let cont = crate::tag::utils::test_utils::read_path("tests/tags/assets/id3v2/test.priv");
 
-		let parsed_priv = PrivateFrame::parse(&mut &cont[..], FrameFlags::default())
-			.unwrap()
-			.unwrap();
+		let parsed_priv =
+			PrivateFrame::parse(&mut &cont[..], ParsingMode::Strict, FrameFlags::default())
+				.unwrap()
+				.unwrap();
 
 		assert_eq!(parsed_priv, expected());
 	}
