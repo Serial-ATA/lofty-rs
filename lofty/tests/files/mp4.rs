@@ -143,3 +143,25 @@ fn extended_atoms() {
 
 	assert_eq!(ilst.artist().as_deref(), Some(ARTIST));
 }
+
+#[test_log::test]
+fn trak_udta_does_not_override_moov_udta() {
+	// This file has two `ilst` atoms:
+	//
+	// * `moov.udta.meta.ilst`, the real tag, containing only an artist ("Foo artist")
+	// * `trak.udta.meta.ilst`, a stale track-level copy with a different artist and an album
+	//
+	// Only the former may end up in the parsed tag.
+	let file = Probe::open("tests/files/assets/issue_816_trak_udta.m4a")
+		.unwrap()
+		.options(ParseOptions::new().read_properties(true))
+		.read()
+		.unwrap();
+
+	assert_eq!(file.file_type(), FileType::Mp4);
+
+	let tag = file.tag(TagType::Mp4Ilst).expect("an ilst tag");
+	assert_eq!(tag.artist().as_deref(), Some("Foo artist"));
+	assert_eq!(tag.album(), None);
+	assert_eq!(tag.len(), 1);
+}

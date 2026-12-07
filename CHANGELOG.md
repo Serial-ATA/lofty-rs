@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **MP4**: Fixed `trak.udta.meta.ilst` being parsed as `moov.udta.meta.ilst`, which let stale track-level tags override the real ones ([issue](https://github.com/Serial-ATA/lofty-rs/issues/816))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added
