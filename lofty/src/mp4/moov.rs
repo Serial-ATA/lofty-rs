@@ -7,7 +7,7 @@ use crate::error::TagParseError;
 use crate::mp4::error::Mp4ParseError;
 use crate::mp4::ilst::error::IlstParseError;
 
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 
 pub(crate) struct Moov {
 	// Represents the trak.mdia atom
@@ -58,6 +58,16 @@ impl Moov {
 						)? {
 							skip_atom(reader, mdia.extended, mdia.len)?;
 							traks.push(mdia);
+						}
+
+						// `trak` can contain more children after `mdia` (such as `udta`). We must skip
+						// the remainder of the atom, otherwise those children will be read as if they
+						// were direct children of `moov`, and `trak.udta.meta.ilst` would be merged
+						// into (and take precedence over) the real `moov.udta.meta.ilst`.
+						let trak_end = atom.start + atom.len;
+						let current = reader.stream_position()?;
+						if current < trak_end {
+							reader.seek(SeekFrom::Current((trak_end - current) as i64))?;
 						}
 					},
 					b"udta" if parse_options.read_tags => {
