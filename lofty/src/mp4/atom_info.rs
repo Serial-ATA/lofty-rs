@@ -137,24 +137,21 @@ impl AtomInfo {
 				// and freeform chunks must be followed immediately.
 				if parse_mode != ParsingMode::Strict && !in_freeform && len_raw != 0 {
 					let (declared, header_len) = match len_raw {
-						1 => (
-							reader.read_u64::<BigEndian>()?,
-							EXTENDED_ATOM_HEADER_LEN,
-						),
+						1 => (reader.read_u64::<BigEndian>()?, EXTENDED_ATOM_HEADER_LEN),
 						_ => (len_raw, ATOM_HEADER_LEN),
 					};
 
-					if declared >= header_len && declared - header_len <= reader_size {
-						if let Ok(skip) = i64::try_from(declared - header_len) {
-							reader.seek(SeekFrom::Current(skip))?;
-							reader_size = reader_size.saturating_sub(declared);
+					if declared >= header_len && declared - header_len <= reader_size
+						&& let Ok(skip) = i64::try_from(declared - header_len)
+					{
+						reader.seek(SeekFrom::Current(skip))?;
+						reader_size = reader_size.saturating_sub(declared);
 
-							if reader_size < ATOM_HEADER_LEN {
-								return Ok(None);
-							}
-
-							continue;
+						if reader_size < ATOM_HEADER_LEN {
+							return Ok(None);
 						}
+
+						continue;
 					}
 				}
 
@@ -394,8 +391,10 @@ mod tests {
 		bytes.extend_from_slice(b"free");
 
 		let mut reader = Cursor::new(bytes);
-		assert!(AtomInfo::read(&mut reader, 12, ParsingMode::Relaxed)
-			.unwrap()
-			.is_none());
+		assert!(
+			AtomInfo::read(&mut reader, 12, ParsingMode::Relaxed)
+				.unwrap()
+				.is_none()
+		);
 	}
 }
