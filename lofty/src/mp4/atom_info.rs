@@ -141,7 +141,8 @@ impl AtomInfo {
 						_ => (len_raw, ATOM_HEADER_LEN),
 					};
 
-					if declared >= header_len && declared - header_len <= reader_size
+					if declared >= header_len
+						&& declared - header_len <= reader_size
 						&& let Ok(skip) = i64::try_from(declared - header_len)
 					{
 						reader.seek(SeekFrom::Current(skip))?;

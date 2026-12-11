@@ -692,10 +692,10 @@ fn junk_atom(declared_size: u32) -> Vec<u8> {
 }
 
 fn insert_atom_before_ilst(bytes: Vec<u8>, atom: &[u8]) -> Vec<u8> {
-	fn find(bytes: &[u8], ident: &[u8; 4], from: usize) -> usize {
+	fn find(bytes: &[u8], ident: [u8; 4], from: usize) -> usize {
 		bytes[from..]
 			.windows(4)
-			.position(|w| w == ident)
+			.position(|w| w == &ident)
 			.map(|p| from + p)
 			.unwrap()
 	}
@@ -706,10 +706,10 @@ fn insert_atom_before_ilst(bytes: Vec<u8>, atom: &[u8]) -> Vec<u8> {
 		bytes[size_off..size_off + 4].copy_from_slice(&size.to_be_bytes());
 	}
 
-	let moov = find(&bytes, b"moov", 0);
-	let udta = find(&bytes, b"udta", moov);
-	let meta = find(&bytes, b"meta", udta);
-	let ilst = find(&bytes, b"ilst", meta);
+	let moov = find(&bytes, *b"moov", 0);
+	let udta = find(&bytes, *b"udta", moov);
+	let meta = find(&bytes, *b"meta", udta);
+	let ilst = find(&bytes, *b"ilst", meta);
 
 	let mut bytes = bytes;
 	let by = atom.len() as u32;
