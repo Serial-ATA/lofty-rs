@@ -695,7 +695,7 @@ fn insert_atom_before_ilst(bytes: Vec<u8>, atom: &[u8]) -> Vec<u8> {
 	fn find(bytes: &[u8], ident: [u8; 4], from: usize) -> usize {
 		bytes[from..]
 			.windows(4)
-			.position(|w| w == &ident)
+			.position(|w| w == ident)
 			.map(|p| from + p)
 			.unwrap()
 	}
