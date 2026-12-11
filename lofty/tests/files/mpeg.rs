@@ -679,12 +679,13 @@ fn lyrics3_preferred_over_id3v1_title_marker() {
 	let f = MpegFile::read_from(&mut Cursor::new(file), ParseOptions::new()).unwrap();
 
 	assert_eq!(f.lyrics3().unwrap().lyrics, "Synthetic lyric");
-	assert!(f
-		.id3v1()
-		.unwrap()
-		.title
-		.as_deref()
-		.is_some_and(|title| title.starts_with("LYRICSBEGIN")));
+	assert!(
+		f.id3v1()
+			.unwrap()
+			.title
+			.as_deref()
+			.is_some_and(|title| title.starts_with("LYRICSBEGIN"))
+	);
 }
 
 #[test_log::test]
@@ -700,11 +701,15 @@ fn lyrics3v2_preferred_over_id3v1_title_marker() {
 
 	let f = MpegFile::read_from(&mut Cursor::new(file), ParseOptions::new()).unwrap();
 
-	assert_eq!(f.lyrics3v2().unwrap().lyrics.as_deref(), Some("Synthetic lyric"));
-	assert!(f
-		.id3v1()
-		.unwrap()
-		.title
-		.as_deref()
-		.is_some_and(|title| title.starts_with("LYRICSBEGIN")));
+	assert_eq!(
+		f.lyrics3v2().unwrap().lyrics.as_deref(),
+		Some("Synthetic lyric")
+	);
+	assert!(
+		f.id3v1()
+			.unwrap()
+			.title
+			.as_deref()
+			.is_some_and(|title| title.starts_with("LYRICSBEGIN"))
+	);
 }
