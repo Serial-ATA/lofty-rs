@@ -334,17 +334,17 @@ mod tests {
 		use std::error::Error as _;
 		use std::io::Cursor;
 
-		fn child(ident: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+		fn child(ident: [u8; 4], payload: &[u8]) -> Vec<u8> {
 			let mut body = vec![0u8; 4];
 			body.extend_from_slice(payload);
 			let mut v = ((8 + body.len()) as u32).to_be_bytes().to_vec();
-			v.extend_from_slice(ident);
+			v.extend_from_slice(&ident);
 			v.extend_from_slice(&body);
 			v
 		}
 
-		let mean = child(b"mean", b"com.apple.iTunes");
-		let name = child(b"name", b"SYNTHETIC_KEY___");
+		let mean = child(*b"mean", b"com.apple.iTunes");
+		let name = child(*b"name", b"SYNTHETIC_KEY___");
 
 		// Declared largesize is 8 bytes short of the actual header + children
 		let largesize = 16 + (mean.len() + name.len()) as u64 - 8;
