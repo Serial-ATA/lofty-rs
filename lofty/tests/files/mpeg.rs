@@ -651,3 +651,60 @@ fn lyrics3_tags_conflict() {
 		.unwrap_err();
 	assert_error_message(&err, "tag type `Lyrics3` conflicts with `Lyrics3v2`");
 }
+
+fn lyrics3_regression_frames() -> Vec<u8> {
+	let mut frame = vec![0u8; 417];
+	frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+	frame.repeat(10)
+}
+
+fn lyrics3_regression_id3v1() -> Vec<u8> {
+	let mut tag = vec![0u8; 128];
+	tag[..3].copy_from_slice(b"TAG");
+	let title = b"LYRICSBEGIN Synthetic";
+	tag[3..3 + title.len()].copy_from_slice(title);
+	tag[93..97].copy_from_slice(b"2000");
+	tag[127] = 0xFF;
+	tag
+}
+
+#[test_log::test]
+fn lyrics3_preferred_over_id3v1_title_marker() {
+	let mut file = lyrics3_regression_frames();
+	file.extend_from_slice(b"LYRICSBEGIN");
+	file.extend_from_slice(b"Synthetic lyric");
+	file.extend_from_slice(b"LYRICSEND");
+	file.extend(lyrics3_regression_id3v1());
+
+	let f = MpegFile::read_from(&mut Cursor::new(file), ParseOptions::new()).unwrap();
+
+	assert_eq!(f.lyrics3().unwrap().lyrics, "Synthetic lyric");
+	assert!(f
+		.id3v1()
+		.unwrap()
+		.title
+		.as_deref()
+		.is_some_and(|title| title.starts_with("LYRICSBEGIN")));
+}
+
+#[test_log::test]
+fn lyrics3v2_preferred_over_id3v1_title_marker() {
+	let mut body = b"LYRICSBEGIN".to_vec();
+	body.extend_from_slice(b"LYR00015Synthetic lyric");
+
+	let mut file = lyrics3_regression_frames();
+	file.extend_from_slice(&body);
+	file.extend_from_slice(format!("{:06}", body.len()).as_bytes());
+	file.extend_from_slice(b"LYRICS200");
+	file.extend(lyrics3_regression_id3v1());
+
+	let f = MpegFile::read_from(&mut Cursor::new(file), ParseOptions::new()).unwrap();
+
+	assert_eq!(f.lyrics3v2().unwrap().lyrics.as_deref(), Some("Synthetic lyric"));
+	assert!(f
+		.id3v1()
+		.unwrap()
+		.title
+		.as_deref()
+		.is_some_and(|title| title.starts_with("LYRICSBEGIN")));
+}

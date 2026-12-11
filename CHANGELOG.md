@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lyrics3**: Fixed the header search starting at the end of the stream, so an ID3v1 tag
+            containing `LYRICSBEGIN` no longer causes a subtract overflow
+            ([issue](https://github.com/Serial-ATA/lofty-rs/issues/820), [PR](https://github.com/Serial-ATA/lofty-rs/pull/828))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added

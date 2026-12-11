@@ -18,7 +18,7 @@ use crate::id3::lyrics3::v2::constants::{LYRICS3V2_FOOTER, LYRICS3V2_HEADER};
 use crate::id3::lyrics3::v2::errors::Lyrics3v2ParseError;
 use crate::id3::v1::error::Id3v1ParseError;
 use crate::id3::v2::error::Id3v2ParseError;
-use crate::io::{ReadFindExt, RevSearchEnd};
+use crate::io::{ReadFindExt, RevSearchEnd, RevSearchStart};
 use crate::macros::try_vec;
 use v2::header::Id3v2Header;
 
@@ -67,6 +67,7 @@ where
 
 		if !reader
 			.rfind(LYRICS3_HEADER.as_bytes())
+			.start_pos(RevSearchStart::FromCurrent)
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
@@ -102,6 +103,7 @@ where
 		// Don't trust the encoded tag size at this point, just search for the header
 		if !reader
 			.rfind(LYRICS3V2_HEADER.as_bytes())
+			.start_pos(RevSearchStart::FromCurrent)
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
