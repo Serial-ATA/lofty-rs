@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **ID3v2**: Fixed rejection of `POPM` frames without a play counter ([issue](https://github.com/Serial-ATA/lofty-rs/issues/823), [PR](https://github.com/Serial-ATA/lofty-rs/pull/826))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added

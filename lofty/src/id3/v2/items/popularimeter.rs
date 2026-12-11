@@ -51,10 +51,10 @@ impl FrameConstraints for PopularimeterFrame<'_> {
 	const MIN_CONTENT_SIZE_V2: u32 = <Self as FrameConstraints>::MIN_CONTENT_SIZE_V4;
 	const MIN_CONTENT_SIZE_V3: u32 = <Self as FrameConstraints>::MIN_CONTENT_SIZE_V4;
 
-	// Email (1)
+	// Email terminator (1)
 	// Rating (1)
-	// Play counter (4)
-	const MIN_CONTENT_SIZE_V4: u32 = 6;
+	// Play counter (optional)
+	const MIN_CONTENT_SIZE_V4: u32 = 2;
 }
 
 impl<'a> PopularimeterFrame<'a> {
@@ -226,6 +226,36 @@ mod tests {
 		assert_eq!(popm_bytes[email.len() + 2..].len(), counter_len);
 	}
 
+	fn popm_tag(version: u8, content: &[u8]) -> Vec<u8> {
+		let size = u32::try_from(content.len()).unwrap();
+		let mut frame = b"POPM".to_vec();
+		// Sizes used here are < 128, so synchsafe and plain encodings coincide
+		frame.extend(size.to_be_bytes());
+		frame.extend([0, 0]);
+		frame.extend_from_slice(content);
+
+		let mut tag = b"ID3".to_vec();
+		tag.push(version);
+		tag.extend([0, 0]);
+		tag.extend(u32::try_from(frame.len()).unwrap().to_be_bytes());
+		tag.extend(frame);
+		tag
+	}
+
+	fn parse_popm_tag(
+		bytes: &[u8],
+	) -> Result<crate::id3::v2::Id3v2Tag, crate::id3::v2::error::Id3v2ParseError> {
+		use crate::config::ParseOptions;
+		use crate::id3::v2::header::Id3v2Header;
+
+		use std::io::Cursor;
+
+		let options = ParseOptions::new().parsing_mode(crate::config::ParsingMode::Strict);
+		let mut reader = Cursor::new(bytes);
+		let header = Id3v2Header::parse(&mut reader, options)?;
+		crate::id3::v2::read::parse_id3v2(&mut reader, header, options)
+	}
+
 	#[test_log::test]
 	fn write_popm() {
 		let popm_u32_boundary = PopularimeterFrame::new("foo@bar.com", 255, u64::from(u32::MAX));
@@ -233,5 +263,42 @@ mod tests {
 
 		let popm_u40 = PopularimeterFrame::new("baz@qux.com", 196, u64::from(u32::MAX) + 1);
 		test_popm(&popm_u40);
+	}
+
+	#[test_log::test]
+	fn parse_popm_without_counter() {
+		use crate::id3::v2::Frame;
+
+		// The play counter is optional, so email + rating alone must parse.
+		// Both cases are < 6 bytes total, which the old minimum rejected.
+		for version in [3, 4] {
+			for (content, email) in [
+				(b"\x00\x05".as_slice(), ""),
+				(b"a@b\x00\x05".as_slice(), "a@b"),
+			] {
+				let tag = parse_popm_tag(&popm_tag(version, content)).unwrap();
+
+				let Some(Frame::Popularimeter(popm)) = tag.iter().next() else {
+					panic!("expected a POPM frame");
+				};
+				assert_eq!(popm.email, email);
+				assert_eq!(popm.rating, 5);
+				assert_eq!(popm.counter, 0);
+			}
+
+			// Email terminator without a rating byte is still undersized
+			let err = parse_popm_tag(&popm_tag(version, b"\x00")).unwrap_err();
+			let mut chain = err.to_string();
+			let mut source = std::error::Error::source(&err);
+			while let Some(s) = source {
+				chain.push_str(": ");
+				chain.push_str(&s.to_string());
+				source = s.source();
+			}
+			assert!(
+				chain.contains("expected 2 bytes"),
+				"unexpected error: {chain}"
+			);
+		}
 	}
 }
