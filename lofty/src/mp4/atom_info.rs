@@ -205,7 +205,7 @@ impl AtomInfo {
 				return Err(NotEnoughDataError::new(Some(ATOM_HEADER_LEN as usize)).into());
 			}
 
-			atom_ident = parse_freeform(reader, len - ATOM_HEADER_LEN, parse_mode)?;
+			atom_ident = parse_freeform(reader, len - header_len, parse_mode)?;
 		} else {
 			atom_ident = AtomIdent::Fourcc(identifier);
 		}
@@ -328,4 +328,50 @@ mod tests {
 		mean: Cow::Borrowed("mean"),
 		name: Cow::Borrowed("name"),
 	};
+
+	#[test]
+	fn extended_freeform_too_small_is_size_mismatch() {
+		use std::error::Error as _;
+		use std::io::Cursor;
+
+		fn child(ident: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+			let mut body = vec![0u8; 4];
+			body.extend_from_slice(payload);
+			let mut v = ((8 + body.len()) as u32).to_be_bytes().to_vec();
+			v.extend_from_slice(ident);
+			v.extend_from_slice(&body);
+			v
+		}
+
+		let mean = child(b"mean", b"com.apple.iTunes");
+		let name = child(b"name", b"SYNTHETIC_KEY___");
+
+		// Declared largesize is 8 bytes short of the actual header + children
+		let largesize = 16 + (mean.len() + name.len()) as u64 - 8;
+		let mut bytes = 1u32.to_be_bytes().to_vec();
+		bytes.extend_from_slice(b"----");
+		bytes.extend_from_slice(&largesize.to_be_bytes());
+		bytes.extend_from_slice(&mean);
+		bytes.extend_from_slice(&name);
+
+		let total = bytes.len() as u64;
+		let mut cursor = Cursor::new(bytes);
+		let result = AtomInfo::read(&mut cursor, total, ParsingMode::BestAttempt);
+
+		let err = match result {
+			Err(err) => err,
+			Ok(info) => panic!("expected size-mismatch error, got atom: {info:?}"),
+		};
+
+		let mut chain = err.to_string();
+		let mut source = err.source();
+		while let Some(source_err) = source {
+			chain.push_str(&source_err.to_string());
+			source = source_err.source();
+		}
+		assert!(
+			chain.contains("invalid item size"),
+			"expected a size-mismatch error, got: {chain}"
+		);
+	}
 }

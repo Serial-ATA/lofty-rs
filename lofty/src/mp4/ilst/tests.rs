@@ -666,6 +666,100 @@ fn retain_known_idents_with_unknown_types() {
 	assert_eq!(strings.next().unwrap(), "Lofty");
 }
 
+fn synthetic_atom(ident: &[u8; 4], body: &[u8]) -> Vec<u8> {
+	let mut v = ((8 + body.len()) as u32).to_be_bytes().to_vec();
+	v.extend_from_slice(ident);
+	v.extend_from_slice(body);
+	v
+}
+
+fn synthetic_freeform_child(ident: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+	let mut body = vec![0u8; 4];
+	body.extend_from_slice(payload);
+	synthetic_atom(ident, &body)
+}
+
+// An extended-size `----` atom whose declared largesize is too small to hold
+// its `mean`/`name` children must not panic the reader.
+#[test_log::test]
+fn extended_freeform_too_small_does_not_panic() {
+	use crate::probe::Probe;
+
+	let mean = synthetic_freeform_child(b"mean", b"com.apple.iTunes");
+	let name = synthetic_freeform_child(b"name", b"SYNTHETIC_KEY___");
+
+	// Declared largesize is 8 bytes short of the actual header + children
+	let largesize = 16 + (mean.len() + name.len()) as u64 - 8;
+	let mut freeform = 1u32.to_be_bytes().to_vec();
+	freeform.extend_from_slice(b"----");
+	freeform.extend_from_slice(&largesize.to_be_bytes());
+	freeform.extend_from_slice(&mean);
+	freeform.extend_from_slice(&name);
+
+	let ilst = synthetic_atom(b"ilst", &freeform);
+
+	let mut hdlr_body = vec![0u8; 8];
+	hdlr_body.extend_from_slice(b"mdir");
+	hdlr_body.extend_from_slice(b"appl");
+	hdlr_body.extend_from_slice(&[0u8; 9]);
+	let hdlr = synthetic_atom(b"hdlr", &hdlr_body);
+
+	let mut meta_body = vec![0u8; 4];
+	meta_body.extend_from_slice(&hdlr);
+	meta_body.extend_from_slice(&ilst);
+	let meta = synthetic_atom(b"meta", &meta_body);
+	let udta = synthetic_atom(b"udta", &meta);
+	let moov = synthetic_atom(b"moov", &udta);
+
+	let mut ftyp_body = b"M4A ".to_vec();
+	ftyp_body.extend_from_slice(&0u32.to_be_bytes());
+	ftyp_body.extend_from_slice(b"M4A isom");
+	let mut file = synthetic_atom(b"ftyp", &ftyp_body);
+	file.extend_from_slice(&moov);
+
+	let result = Probe::new(Cursor::new(file))
+		.guess_file_type()
+		.unwrap()
+		.read();
+	assert!(
+		result.is_err(),
+		"malformed extended freeform must error, not panic or parse"
+	);
+}
+
+// A well-formed extended-size `----` atom parses with its content intact.
+#[test_log::test]
+fn extended_freeform_wellformed_parses() {
+	let mean = synthetic_freeform_child(b"mean", b"com.apple.iTunes");
+	let name = synthetic_freeform_child(b"name", b"SYNTHETIC_KEY___");
+
+	let mut data_body = vec![0u8; 4]; // type set (0) + type code (1 = UTF-8)
+	data_body[3] = 1;
+	data_body.extend_from_slice(&[0u8; 4]); // locale
+	data_body.extend_from_slice(b"control value");
+	let data = synthetic_atom(b"data", &data_body);
+
+	let largesize = 16 + (mean.len() + name.len() + data.len()) as u64;
+	let mut freeform = 1u32.to_be_bytes().to_vec();
+	freeform.extend_from_slice(b"----");
+	freeform.extend_from_slice(&largesize.to_be_bytes());
+	freeform.extend_from_slice(&mean);
+	freeform.extend_from_slice(&name);
+	freeform.extend_from_slice(&data);
+
+	let ilst = read_ilst_raw(&freeform, ParseOptions::new());
+	let atom = ilst
+		.get(&AtomIdent::Freeform {
+			mean: Cow::Borrowed("com.apple.iTunes"),
+			name: Cow::Borrowed("SYNTHETIC_KEY___"),
+		})
+		.unwrap();
+	assert_eq!(
+		atom.data().next().unwrap(),
+		&AtomData::UTF8(String::from("control value"))
+	);
+}
+
 #[test_log::test]
 fn picture_roundtrip() {
 	let mut ilst = Ilst::new();

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **MP4**: Fixed panic on an extended-size freeform (`----`) atom with too small a declared size ([issue](https://github.com/Serial-ATA/lofty-rs/issues/824), [PR](https://github.com/Serial-ATA/lofty-rs/pull/827))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added
