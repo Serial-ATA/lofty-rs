@@ -688,9 +688,7 @@ fn read_synthetic(
 	mode: ParsingMode,
 	read_tags: bool,
 ) -> Result<TaggedFile, FileParseError> {
-	let options = ParseOptions::new()
-		.parsing_mode(mode)
-		.read_tags(read_tags);
+	let options = ParseOptions::new().parsing_mode(mode).read_tags(read_tags);
 
 	Probe::new(Cursor::new(bytes))
 		.options(options)
