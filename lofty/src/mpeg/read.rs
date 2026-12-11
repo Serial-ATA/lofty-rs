@@ -164,7 +164,7 @@ where
 		header: _,
 		content,
 		range: _,
-	}) = find_lyrics3(reader, true, parse_options)?
+	}) = find_lyrics3(reader, parse_options.read_tags, parse_options)?
 		&& let Some(tag) = content
 	{
 		match tag {

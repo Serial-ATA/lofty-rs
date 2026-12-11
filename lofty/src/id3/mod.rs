@@ -57,7 +57,8 @@ where
 		reader: &mut R,
 		read: bool,
 		tag_end_pos: u64,
-	) -> Result<(Range<u64>, Option<Lyrics3Tag>), Lyrics3ParseError>
+		parse_options: ParseOptions,
+	) -> Result<Option<(Range<u64>, Option<Lyrics3Tag>)>, Lyrics3ParseError>
 	where
 		R: Read + Seek,
 	{
@@ -70,7 +71,12 @@ where
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
-			return Err(FakeTagError.into());
+			if parse_options.parsing_mode == ParsingMode::Strict {
+				return Err(FakeTagError.into());
+			}
+
+			reader.seek(SeekFrom::Start(tag_end_pos))?;
+			return Ok(None);
 		}
 
 		let tag_start = reader.stream_position()?;
@@ -81,11 +87,17 @@ where
 			let mut content = try_vec![0; (range.end - range.start) as usize]?;
 			reader.read_exact(&mut content)?;
 
-			tag = Some(lyrics3::v1::Lyrics3Tag::parse(&content)?);
+			match lyrics3::v1::Lyrics3Tag::parse(&content) {
+				Ok(parsed) => tag = Some(Lyrics3Tag::V1(parsed)),
+				Err(e) if parse_options.parsing_mode != ParsingMode::Strict => {
+					log::warn!("Failed to parse Lyrics3 tag, skipping: {e}");
+				},
+				Err(e) => return Err(e),
+			}
 			reader.seek(SeekFrom::Start(range.start))?;
 		}
 
-		Ok((range, tag.map(Lyrics3Tag::V1)))
+		Ok(Some((range, tag)))
 	}
 
 	fn handle_v2<R>(
@@ -93,7 +105,7 @@ where
 		read: bool,
 		tag_end_pos: u64,
 		parse_options: ParseOptions,
-	) -> Result<(Range<u64>, Option<Lyrics3Tag>), Lyrics3v2ParseError>
+	) -> Result<Option<(Range<u64>, Option<Lyrics3Tag>)>, Lyrics3v2ParseError>
 	where
 		R: Read + Seek,
 	{
@@ -105,7 +117,12 @@ where
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
-			return Err(FakeTagError.into());
+			if parse_options.parsing_mode == ParsingMode::Strict {
+				return Err(FakeTagError.into());
+			}
+
+			reader.seek(SeekFrom::Start(tag_end_pos))?;
+			return Ok(None);
 		}
 
 		let tag_start = reader.stream_position()?;
@@ -116,11 +133,17 @@ where
 			let mut content = try_vec![0; (range.end - range.start) as usize]?;
 			reader.read_exact(&mut content)?;
 
-			tag = Some(lyrics3::v2::Lyrics3v2Tag::parse(&content, parse_options)?);
+			match lyrics3::v2::Lyrics3v2Tag::parse(&content, parse_options) {
+				Ok(parsed) => tag = Some(Lyrics3Tag::V2(parsed)),
+				Err(e) if parse_options.parsing_mode != ParsingMode::Strict => {
+					log::warn!("Failed to parse Lyrics3v2 tag, skipping: {e}");
+				},
+				Err(e) => return Err(e),
+			}
 			reader.seek(SeekFrom::Start(range.start))?;
 		}
 
-		Ok((range, tag.map(Lyrics3Tag::V2)))
+		Ok(Some((range, tag)))
 	}
 
 	log::debug!("Searching for a Lyrics3 tag");
@@ -138,15 +161,17 @@ where
 		.stream_position()
 		.map_err(|e| TagParseError::from_unknown_ty(e.into()))?;
 
-	let range;
-	let tag;
-	if lyrics3_footer == LYRICS3_FOOTER.as_bytes() {
-		(range, tag) = handle_v1(reader, read, tag_end)?;
+	let found = if lyrics3_footer == LYRICS3_FOOTER.as_bytes() {
+		handle_v1(reader, read, tag_end, parse_options).map_err(TagParseError::from)?
 	} else if lyrics3_footer == LYRICS3V2_FOOTER.as_bytes() {
-		(range, tag) = handle_v2(reader, read, tag_end, parse_options)?;
+		handle_v2(reader, read, tag_end, parse_options).map_err(TagParseError::from)?
 	} else {
 		return Ok(None);
-	}
+	};
+
+	let Some((range, tag)) = found else {
+		return Ok(None);
+	};
 
 	Ok(Some(ID3FindResults {
 		header: (),

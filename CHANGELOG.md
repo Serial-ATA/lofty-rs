@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lyrics3**: Malformed Lyrics3/Lyrics3v2 tags no longer fail the whole file read outside `Strict` mode ([issue](https://github.com/Serial-ATA/lofty-rs/issues/822), [PR](https://github.com/Serial-ATA/lofty-rs/pull/829))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added

@@ -1,7 +1,8 @@
 use crate::util::{assert_error_message, named_temp_file, temp_file};
 use lofty::ape::ApeTag;
-use lofty::config::{ParseOptions, WriteOptions};
-use lofty::file::{BoundTaggedFile, FileType};
+use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
+use lofty::error::FileParseError;
+use lofty::file::{BoundTaggedFile, FileType, TaggedFile};
 use lofty::id3::lyrics3::v1::Lyrics3Tag;
 use lofty::id3::lyrics3::v2::Lyrics3v2Tag;
 use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, KeyValueFrame};
@@ -650,4 +651,106 @@ fn lyrics3_tags_conflict() {
 		.save_to(&mut file, WriteOptions::new())
 		.unwrap_err();
 	assert_error_message(&err, "tag type `Lyrics3` conflicts with `Lyrics3v2`");
+}
+
+// https://github.com/Serial-ATA/lofty-rs/issues/822
+fn synthetic_mp3(trailer: &[u8]) -> Vec<u8> {
+	let mut frame = vec![0x55u8; 417];
+	frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+
+	let mut bytes = frame.repeat(10);
+	bytes.extend_from_slice(trailer);
+
+	// A 128-byte ID3v1 tag with a title
+	let mut id3v1 = vec![0u8; 128];
+	let title = b"Synthetic Title";
+	id3v1[..3].copy_from_slice(b"TAG");
+	id3v1[3..3 + title.len()].copy_from_slice(title);
+	id3v1[93..97].copy_from_slice(b"2000"); // year (required in Strict)
+	id3v1[127] = 0xFF; // genre: none
+	bytes.extend_from_slice(&id3v1);
+
+	bytes
+}
+
+fn synthetic_lyrics3v2(body: &[u8]) -> Vec<u8> {
+	let mut tag = b"LYRICSBEGIN".to_vec();
+	tag.extend_from_slice(body);
+	let size = tag.len();
+	tag.extend_from_slice(format!("{size:06}").as_bytes());
+	tag.extend_from_slice(b"LYRICS200");
+
+	tag
+}
+
+fn read_synthetic(
+	bytes: &[u8],
+	mode: ParsingMode,
+	read_tags: bool,
+) -> Result<TaggedFile, FileParseError> {
+	let options = ParseOptions::new()
+		.parsing_mode(mode)
+		.read_tags(read_tags);
+
+	Probe::new(Cursor::new(bytes))
+		.options(options)
+		.guess_file_type()
+		.unwrap()
+		.read()
+}
+
+#[test_log::test]
+fn malformed_lyrics3v2_dropped_outside_strict() {
+	// A valid field, then a field with a non-numeric size
+	let bytes = synthetic_mp3(&synthetic_lyrics3v2(b"LYR00014Synthetic lineINF0000X"));
+
+	for mode in [ParsingMode::Relaxed, ParsingMode::BestAttempt] {
+		let file = read_synthetic(&bytes, mode, true).unwrap();
+
+		assert!(file.tag(TagType::Lyrics3v2).is_none(), "{mode:?}");
+		assert_eq!(
+			file.tag(TagType::Id3v1)
+				.and_then(|tag| tag.title().map(|title| title.to_string())),
+			Some("Synthetic Title".to_string()),
+			"{mode:?}"
+		);
+	}
+
+	assert!(read_synthetic(&bytes, ParsingMode::Strict, true).is_err());
+}
+
+#[test_log::test]
+fn malformed_lyrics3_ignored_when_not_reading_tags() {
+	let bytes = synthetic_mp3(&synthetic_lyrics3v2(b"LYR00014Synthetic lineINF0000X"));
+
+	let file = read_synthetic(&bytes, ParsingMode::Relaxed, false).unwrap();
+
+	assert!(file.tag(TagType::Lyrics3v2).is_none());
+	assert!(file.tag(TagType::Id3v1).is_none());
+}
+
+#[test_log::test]
+fn lyrics3_footer_without_begin_dropped_outside_strict() {
+	for trailer in [&b"000000LYRICS200"[..], &b"LYRICSEND"[..]] {
+		let bytes = synthetic_mp3(trailer);
+
+		for mode in [ParsingMode::Relaxed, ParsingMode::BestAttempt] {
+			let file = read_synthetic(&bytes, mode, true).unwrap();
+
+			assert!(file.tag(TagType::Lyrics3).is_none(), "{mode:?}");
+			assert!(file.tag(TagType::Lyrics3v2).is_none(), "{mode:?}");
+			assert!(file.tag(TagType::Id3v1).is_some(), "{mode:?}");
+		}
+
+		assert!(read_synthetic(&bytes, ParsingMode::Strict, true).is_err());
+	}
+}
+
+#[test_log::test]
+fn valid_lyrics3v2_still_read() {
+	let bytes = synthetic_mp3(&synthetic_lyrics3v2(b"LYR00014Synthetic line"));
+
+	let file = read_synthetic(&bytes, ParsingMode::Strict, true).unwrap();
+
+	assert!(file.tag(TagType::Lyrics3v2).is_some());
 }
