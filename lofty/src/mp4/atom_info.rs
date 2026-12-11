@@ -120,53 +120,84 @@ impl AtomInfo {
 	where
 		R: Read + Seek,
 	{
-		let start = reader.stream_position()?;
+		let (start, identifier, len, extended, header_len) = loop {
+			let start = reader.stream_position()?;
 
-		let len_raw = u64::from(reader.read_u32::<BigEndian>()?);
+			let len_raw = u64::from(reader.read_u32::<BigEndian>()?);
 
-		let mut identifier = [0; IDENTIFIER_LEN as usize];
-		reader.read_exact(&mut identifier)?;
+			let mut identifier = [0; IDENTIFIER_LEN as usize];
+			reader.read_exact(&mut identifier)?;
 
-		if !identifier.iter().copied().all(is_valid_identifier_byte) {
-			// The atom identifier contains invalid characters
-			//
-			// Seek to the end, since we can't recover from this
-			reader.seek(SeekFrom::End(0))?;
-
-			match parse_mode {
-				ParsingMode::Strict => {
-					return Err(AtomParseError::message(
-						None,
-						format!(
-							"atom ident '{}' contains invalid characters",
-							identifier.escape_ascii()
+			if !identifier.iter().copied().all(is_valid_identifier_byte) {
+				// The atom identifier contains invalid characters
+				//
+				// Outside of Strict, an atom whose declared size fits in
+				// the remaining data can be skipped by that size. Atoms
+				// extending to the end of the file have no usable size,
+				// and freeform chunks must be followed immediately.
+				if parse_mode != ParsingMode::Strict && !in_freeform && len_raw != 0 {
+					let (declared, header_len) = match len_raw {
+						1 => (
+							reader.read_u64::<BigEndian>()?,
+							EXTENDED_ATOM_HEADER_LEN,
 						),
-					));
-				},
-				ParsingMode::BestAttempt | ParsingMode::Relaxed => {
-					log::warn!("Encountered an atom with invalid characters, stopping");
-					return Ok(None);
-				},
+						_ => (len_raw, ATOM_HEADER_LEN),
+					};
+
+					if declared >= header_len && declared - header_len <= reader_size {
+						if let Ok(skip) = i64::try_from(declared - header_len) {
+							reader.seek(SeekFrom::Current(skip))?;
+							reader_size = reader_size.saturating_sub(declared);
+
+							if reader_size < ATOM_HEADER_LEN {
+								return Ok(None);
+							}
+
+							continue;
+						}
+					}
+				}
+
+				// Seek to the end, since we can't recover from this
+				reader.seek(SeekFrom::End(0))?;
+
+				match parse_mode {
+					ParsingMode::Strict => {
+						return Err(AtomParseError::message(
+							None,
+							format!(
+								"atom ident '{}' contains invalid characters",
+								identifier.escape_ascii()
+							),
+						));
+					},
+					ParsingMode::BestAttempt | ParsingMode::Relaxed => {
+						log::warn!("Encountered an atom with invalid characters, stopping");
+						return Ok(None);
+					},
+				}
 			}
-		}
 
-		let (len, extended, header_len) = match len_raw {
-			// The atom extends to the end of the file
-			0 => {
-				let pos = reader.stream_position()?;
-				let end = reader.seek(SeekFrom::End(0))?;
+			let (len, extended, header_len) = match len_raw {
+				// The atom extends to the end of the file
+				0 => {
+					let pos = reader.stream_position()?;
+					let end = reader.seek(SeekFrom::End(0))?;
 
-				reader.seek(SeekFrom::Start(pos))?;
+					reader.seek(SeekFrom::Start(pos))?;
 
-				(end - pos, false, ATOM_HEADER_LEN)
-			},
-			// There's an extended length
-			1 => (
-				reader.read_u64::<BigEndian>()?,
-				true,
-				EXTENDED_ATOM_HEADER_LEN,
-			),
-			_ => (len_raw, false, ATOM_HEADER_LEN),
+					(end - pos, false, ATOM_HEADER_LEN)
+				},
+				// There's an extended length
+				1 => (
+					reader.read_u64::<BigEndian>()?,
+					true,
+					EXTENDED_ATOM_HEADER_LEN,
+				),
+				_ => (len_raw, false, ATOM_HEADER_LEN),
+			};
+
+			break (start, identifier, len, extended, header_len);
 		};
 
 		if len < header_len {
@@ -328,4 +359,43 @@ mod tests {
 		mean: Cow::Borrowed("mean"),
 		name: Cow::Borrowed("name"),
 	};
+
+	#[test]
+	fn invalid_ident_extended_atom_is_skipped() {
+		use std::io::Cursor;
+
+		let mut bytes = Vec::new();
+		// Extended-size atom with an invalid identifier, 16 bytes total
+		bytes.extend_from_slice(&1_u32.to_be_bytes());
+		bytes.extend_from_slice(b"ean\0");
+		bytes.extend_from_slice(&16_u64.to_be_bytes());
+		// Regular atom
+		bytes.extend_from_slice(&8_u32.to_be_bytes());
+		bytes.extend_from_slice(b"free");
+
+		let mut reader = Cursor::new(bytes.clone());
+		let atom = AtomInfo::read(&mut reader, 24, ParsingMode::Relaxed)
+			.unwrap()
+			.unwrap();
+		assert_eq!(atom.ident, AtomIdent::Fourcc(*b"free"));
+
+		let mut reader = Cursor::new(bytes);
+		assert!(AtomInfo::read(&mut reader, 24, ParsingMode::Strict).is_err());
+	}
+
+	#[test]
+	fn invalid_ident_to_end_atom_stops() {
+		use std::io::Cursor;
+
+		let mut bytes = Vec::new();
+		// Atom extending to the end of the file, with an invalid identifier
+		bytes.extend_from_slice(&0_u32.to_be_bytes());
+		bytes.extend_from_slice(b"ean\0");
+		bytes.extend_from_slice(b"free");
+
+		let mut reader = Cursor::new(bytes);
+		assert!(AtomInfo::read(&mut reader, 12, ParsingMode::Relaxed)
+			.unwrap()
+			.is_none());
+	}
 }

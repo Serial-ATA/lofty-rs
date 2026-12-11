@@ -682,3 +682,98 @@ fn picture_roundtrip() {
 	let ilst: Ilst = tag.into();
 	assert_eq!(ilst.pictures().unwrap().count(), 2);
 }
+
+fn junk_atom(declared_size: u32) -> Vec<u8> {
+	let mut atom = Vec::new();
+	atom.extend_from_slice(&declared_size.to_be_bytes());
+	atom.extend_from_slice(b"ean\0");
+	atom.extend_from_slice(&[0, 0, 0, 0]);
+	atom
+}
+
+fn insert_atom_before_ilst(bytes: Vec<u8>, atom: &[u8]) -> Vec<u8> {
+	fn find(bytes: &[u8], ident: &[u8; 4], from: usize) -> usize {
+		bytes[from..]
+			.windows(4)
+			.position(|w| w == ident)
+			.map(|p| from + p)
+			.unwrap()
+	}
+
+	fn grow(bytes: &mut [u8], ident_off: usize, by: u32) {
+		let size_off = ident_off - 4;
+		let size = u32::from_be_bytes(bytes[size_off..size_off + 4].try_into().unwrap()) + by;
+		bytes[size_off..size_off + 4].copy_from_slice(&size.to_be_bytes());
+	}
+
+	let moov = find(&bytes, b"moov", 0);
+	let udta = find(&bytes, b"udta", moov);
+	let meta = find(&bytes, b"meta", udta);
+	let ilst = find(&bytes, b"ilst", meta);
+
+	let mut bytes = bytes;
+	let by = atom.len() as u32;
+	grow(&mut bytes, moov, by);
+	grow(&mut bytes, udta, by);
+	grow(&mut bytes, meta, by);
+
+	let mut out = bytes[..ilst - 4].to_vec();
+	out.extend_from_slice(atom);
+	out.extend_from_slice(&bytes[ilst - 4..]);
+	out
+}
+
+#[test_log::test]
+fn invalid_ident_atom_before_ilst_is_skipped() {
+	let bytes = read_path("tests/files/assets/minimal/m4a_codec_aac.m4a");
+
+	let file = Mp4File::read_from(
+		&mut Cursor::new(&bytes),
+		ParseOptions::new()
+			.parsing_mode(ParsingMode::Relaxed)
+			.read_properties(false),
+	)
+	.unwrap();
+	assert!(file.ilst_tag.is_some());
+
+	let mutated = insert_atom_before_ilst(bytes, &junk_atom(12));
+
+	for mode in [ParsingMode::Relaxed, ParsingMode::BestAttempt] {
+		let file = Mp4File::read_from(
+			&mut Cursor::new(&mutated),
+			ParseOptions::new()
+				.parsing_mode(mode)
+				.read_properties(false),
+		)
+		.unwrap();
+
+		let ilst = file.ilst_tag.expect("tag after junk atom is preserved");
+		assert!(ilst.get(&AtomIdent::Fourcc(*b"\xa9ART")).is_some());
+	}
+
+	assert!(
+		Mp4File::read_from(
+			&mut Cursor::new(&mutated),
+			ParseOptions::new()
+				.parsing_mode(ParsingMode::Strict)
+				.read_properties(false),
+		)
+		.is_err()
+	);
+}
+
+#[test_log::test]
+fn oversized_invalid_ident_atom_still_stops() {
+	let bytes = read_path("tests/files/assets/minimal/m4a_codec_aac.m4a");
+	let mutated = insert_atom_before_ilst(bytes, &junk_atom(0x7FFF_FFFF));
+
+	let file = Mp4File::read_from(
+		&mut Cursor::new(&mutated),
+		ParseOptions::new()
+			.parsing_mode(ParsingMode::Relaxed)
+			.read_properties(false),
+	)
+	.unwrap();
+
+	assert!(file.ilst_tag.is_none());
+}

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **MP4**: An atom with an invalid identifier (e.g. containing a zero byte) no longer hides the tag in relaxed/best-attempt mode; it is skipped by its declared size when that fits in the parent ([issue](https://github.com/Serial-ATA/lofty-rs/issues/818), [PR](https://github.com/Serial-ATA/lofty-rs/pull/830))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added
