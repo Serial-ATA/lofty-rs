@@ -11,7 +11,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-walkdir = "2.5.0"
+walkdir = "3.1.0"
 
 [dependencies.lofty]
 path = "../lofty"
