@@ -682,3 +682,20 @@ fn picture_roundtrip() {
 	let ilst: Ilst = tag.into();
 	assert_eq!(ilst.pictures().unwrap().count(), 2);
 }
+
+#[test_log::test]
+fn utf16_text() {
+	let mut ilst = Ilst::new();
+	ilst.insert(Atom::new(TITLE, AtomData::UTF16(String::from("Title"))));
+
+	let mut tag_bytes = Vec::new();
+	ilst.dump_to(&mut tag_bytes, WriteOptions::new()).unwrap();
+
+	tag_bytes.drain(..8); // Remove the ilst identifier and size for `read_ilst`
+
+	let ilst = read_ilst_raw(
+		&tag_bytes,
+		ParseOptions::new().parsing_mode(ParsingMode::Strict),
+	);
+	assert_eq!(ilst.title().as_deref(), Some("Title"));
+}
