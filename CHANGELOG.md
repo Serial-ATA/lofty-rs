@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **ID3v1**: Fixed `ParsingMode::Strict` rejecting tags with an unset year field ([issue](https://github.com/Serial-ATA/lofty-rs/issues/837))
 - **Ilst**: Fixed UTF-16 atoms being written with UTF-8 data ([PR](https://github.com/Serial-ATA/lofty-rs/pull/834))
 - **MP4**:
   - Fixed `trak.udta.meta.ilst` being parsed as `moov.udta.meta.ilst`, which let track-level tags override the global ones ([issue](https://github.com/Serial-ATA/lofty-rs/issues/816)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/819))

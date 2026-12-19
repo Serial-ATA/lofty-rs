@@ -598,4 +598,78 @@ mod tests {
 			)
 			.unwrap_err();
 	}
+
+	// https://github.com/Serial-ATA/lofty-rs/issues/837
+	#[test_log::test]
+	fn unset_year_roundtrips_in_strict_mode() {
+		let mut tag = Id3v1Tag::new();
+		tag.set_title(String::from("Foo title"));
+
+		let mut bytes = Vec::new();
+		tag.dump_to(&mut bytes, WriteOptions::default()).unwrap();
+
+		// An unset year is written as an entirely zeroed field
+		assert_eq!(&bytes[93..97], &[0, 0, 0, 0]);
+
+		let parsed_tag = Id3v1Tag::parse(bytes.try_into().unwrap(), ParsingMode::Strict).unwrap();
+		assert_eq!(parsed_tag, tag);
+	}
+
+	#[test_log::test]
+	fn strict_year_field_parsing() {
+		// The year field is the only ID3v1 field that is validated in strict mode, so it is the only
+		// one that needs its own cases. The field always starts at offset 93 of the tag.
+		fn parse_year_field(
+			year: [u8; 4],
+			parse_mode: ParsingMode,
+		) -> Result<Option<u16>, crate::id3::v1::error::Id3v1ParseError> {
+			let mut tag = Id3v1Tag::new();
+			tag.set_title(String::from("Foo title"));
+
+			let mut bytes = Vec::new();
+			tag.dump_to(&mut bytes, WriteOptions::default()).unwrap();
+			bytes[93..97].copy_from_slice(&year);
+
+			Id3v1Tag::parse(bytes.try_into().unwrap(), parse_mode).map(|tag| tag.year)
+		}
+
+		// Four ASCII digits are always a valid year
+		assert_eq!(
+			parse_year_field(*b"2024", ParsingMode::Strict).unwrap(),
+			Some(2024)
+		);
+		assert_eq!(
+			parse_year_field(*b"0000", ParsingMode::Strict).unwrap(),
+			Some(0)
+		);
+		assert_eq!(
+			parse_year_field(*b"9999", ParsingMode::BestAttempt).unwrap(),
+			Some(9999)
+		);
+
+		// An entirely zeroed field means "no year", regardless of the parsing mode
+		for parse_mode in [
+			ParsingMode::Strict,
+			ParsingMode::BestAttempt,
+			ParsingMode::Relaxed,
+		] {
+			assert_eq!(
+				parse_year_field([0; 4], parse_mode).unwrap(),
+				None,
+				"Expected an all-zero year to be unset in {parse_mode:?}"
+			);
+		}
+
+		// Everything else is malformed
+		for malformed in [*b"112\0", *b"   3", *b"20a4", *b"abcd", [0, 0, 0, 1]] {
+			assert!(
+				parse_year_field(malformed, ParsingMode::Strict).is_err(),
+				"Expected {malformed:?} to be rejected in strict mode"
+			);
+			assert_eq!(
+				parse_year_field(malformed, ParsingMode::BestAttempt).unwrap(),
+				None
+			);
+		}
+	}
 }

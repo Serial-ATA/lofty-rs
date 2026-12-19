@@ -1,9 +1,10 @@
 use crate::util::{assert_error_message, named_temp_file, temp_file};
 use lofty::ape::ApeTag;
-use lofty::config::{ParseOptions, WriteOptions};
+use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::file::{BoundTaggedFile, FileType};
 use lofty::id3::lyrics3::v1::Lyrics3Tag;
 use lofty::id3::lyrics3::v2::Lyrics3v2Tag;
+use lofty::id3::v1::Id3v1Tag;
 use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, KeyValueFrame};
 use lofty::mpeg::MpegFile;
 use lofty::prelude::*;
@@ -650,4 +651,27 @@ fn lyrics3_tags_conflict() {
 		.save_to(&mut file, WriteOptions::new())
 		.unwrap_err();
 	assert_error_message(&err, "tag type `Lyrics3` conflicts with `Lyrics3v2`");
+}
+
+// https://github.com/Serial-ATA/lofty-rs/issues/837
+#[test_log::test]
+fn read_id3v1_without_year_in_strict_mode() {
+	// Mirrors the reproducer from the issue: a freshly written tag that never had a year set must be
+	// readable in strict mode
+	let file = named_temp_file("tests/files/assets/minimal/full_test.mp3", Some("mp3"));
+	let path = file.path().to_path_buf();
+
+	let mut tag = Id3v1Tag::new();
+	tag.set_title(String::from("Foo title"));
+	tag.save_to_path(&path, WriteOptions::default()).unwrap();
+
+	let tagged_file = Probe::open(&path)
+		.unwrap()
+		.options(ParseOptions::new().parsing_mode(ParsingMode::Strict))
+		.read()
+		.unwrap();
+
+	let id3v1_tag = tagged_file.tag(TagType::Id3v1).unwrap();
+	assert_eq!(id3v1_tag.title().as_deref(), Some("Foo title"));
+	assert_eq!(id3v1_tag.get_string(ItemKey::Year), None);
 }

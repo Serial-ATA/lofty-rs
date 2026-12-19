@@ -94,13 +94,20 @@ fn test_id3v1_suite() {
 		};
 		println!("{filename}: {}", expected_data.description);
 
-		let expectation = if filename.ends_with("_F.mp3") {
+		let mut expectation = if filename.ends_with("_F.mp3") {
 			Expectation::Failure
 		} else if filename.ends_with("_W.mp3") {
 			Expectation::Warning
 		} else {
 			Expectation::Pass
 		};
+
+		// An entirely zeroed year field is how lofty writes an absent year, so case 14 is no longer a
+		// decoding failure. It parses as an unset year instead.
+		// See https://github.com/Serial-ATA/lofty-rs/issues/837
+		if filename == "id3v1_014_year_F.mp3" {
+			expectation = Expectation::Pass;
+		}
 
 		// The genre warning/error tests aren't useful. They're based on the assumption that genres >80 are
 		// unknown, but the Winamp extensions (defining up to genre index 191) have been widely accepted.
@@ -155,9 +162,8 @@ fn test_id3v1_suite() {
 				cmp_text!(tag, expected_data, artist, filename);
 				cmp_text!(tag, expected_data, album, filename);
 				assert_eq!(
-					tag.year
-						.map_or_else(|| String::from("0000"), |y| format!("{y:04}")),
-					expected_data.year,
+					tag.year,
+					expected_data.year.parse::<u16>().ok(),
 					"File '{filename}' failed"
 				);
 				cmp_text!(tag, expected_data, comment, filename);

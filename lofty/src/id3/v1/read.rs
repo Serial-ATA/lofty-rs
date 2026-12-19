@@ -70,11 +70,18 @@ fn decode_text(data: &[u8]) -> Option<String> {
 }
 
 fn try_parse_year(input: &[u8], parse_mode: ParsingMode) -> Result<Option<u16>, Id3v1ParseError> {
+	// lofty writes "\0\0\0\0" for an empty year rather than "0000", so an entirely zeroed field is
+	// treated as "no year" in every parsing mode, keeping it distinct from a literal "0000". Without
+	// that, a tag we have just written could not be read back in strict mode. This deviates from the
+	// official ID3v1 suite, which expects a NULL year to be a decoding failure.
+	// See https://github.com/Serial-ATA/lofty-rs/issues/837
+	if input.iter().all(|&byte| byte == 0) {
+		return Ok(None);
+	}
+
 	let (num_digits, year) = ascii_number(input);
 	if num_digits != 4 {
 		// The official test suite says that any year that isn't 4 characters should be a decoding failure.
-		// However, it seems most popular libraries (including us) will write "\0\0\0\0" for empty
-		// years, rather than "0000" as the "spec" would suggest.
 		if parse_mode == ParsingMode::Strict {
 			return Err(Id3v1ParseError::non_digit_year());
 		}
