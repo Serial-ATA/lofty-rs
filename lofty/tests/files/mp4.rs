@@ -152,11 +152,7 @@ fn trak_udta_does_not_override_moov_udta() {
 	// * `trak.udta.meta.ilst`, a stale track-level copy with a different artist and an album
 	//
 	// Only the former may end up in the parsed tag.
-	let file = Probe::open("tests/files/assets/issue_816_trak_udta.m4a")
-		.unwrap()
-		.options(ParseOptions::new().read_properties(true))
-		.read()
-		.unwrap();
+	let file = crate::util::read("tests/files/assets/issue_816_trak_udta.m4a");
 
 	assert_eq!(file.file_type(), FileType::Mp4);
 
