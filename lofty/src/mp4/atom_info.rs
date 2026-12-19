@@ -90,15 +90,6 @@ pub(crate) struct AtomInfo {
 	pub(crate) ident: AtomIdent<'static>,
 }
 
-// The spec permits any characters to be used in atom identifiers. This doesn't
-// leave us any room for error detection.
-//
-// TagLib has decided on a character set to consider valid, so we will do the same:
-// <https://github.com/taglib/taglib/issues/1077#issuecomment-1440385838>
-fn is_valid_identifier_byte(b: u8) -> bool {
-	(b' '..=b'~').contains(&b) || b == b'\xA9'
-}
-
 impl AtomInfo {
 	pub(crate) fn read<R>(
 		reader: &mut R,
@@ -126,29 +117,6 @@ impl AtomInfo {
 
 		let mut identifier = [0; IDENTIFIER_LEN as usize];
 		reader.read_exact(&mut identifier)?;
-
-		if !identifier.iter().copied().all(is_valid_identifier_byte) {
-			// The atom identifier contains invalid characters
-			//
-			// Seek to the end, since we can't recover from this
-			reader.seek(SeekFrom::End(0))?;
-
-			match parse_mode {
-				ParsingMode::Strict => {
-					return Err(AtomParseError::message(
-						None,
-						format!(
-							"atom ident '{}' contains invalid characters",
-							identifier.escape_ascii()
-						),
-					));
-				},
-				ParsingMode::BestAttempt | ParsingMode::Relaxed => {
-					log::warn!("Encountered an atom with invalid characters, stopping");
-					return Ok(None);
-				},
-			}
-		}
 
 		let (len, extended, header_len) = match len_raw {
 			// The atom extends to the end of the file
@@ -322,10 +290,30 @@ where
 mod tests {
 	use super::*;
 
+	use std::io::Cursor;
+
 	// Verify that we could create freeform AtomIdent constants
 	#[allow(dead_code)]
 	const FREEFORM_ATOM_IDENT: AtomIdent<'_> = AtomIdent::Freeform {
 		mean: Cow::Borrowed("mean"),
 		name: Cow::Borrowed("name"),
 	};
+
+	// https://github.com/Serial-ATA/lofty-rs/issues/818
+	#[test_log::test]
+	fn weird_idents() {
+		let mut atom = 13u32.to_be_bytes().to_vec();
+		atom.extend(b"ean\0");
+		atom.extend(('1'..='5').map(|c| c as u8));
+
+		let info = AtomInfo::read(
+			&mut Cursor::new(atom.as_slice()),
+			atom.len() as u64,
+			ParsingMode::Strict,
+		)
+		.unwrap()
+		.expect("should produce info");
+		assert_eq!(info.ident, AtomIdent::Fourcc(*b"ean\0"));
+		assert_eq!(info.len, atom.len() as u64);
+	}
 }
