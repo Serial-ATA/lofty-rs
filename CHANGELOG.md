@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Ilst**: Fixed UTF-16 atoms being written with UTF-8 data ([PR](https://github.com/Serial-ATA/lofty-rs/pull/834))
-- **MP4**: Fixed `trak.udta.meta.ilst` being parsed as `moov.udta.meta.ilst`, which let track-level tags override the global ones ([issue](https://github.com/Serial-ATA/lofty-rs/issues/816)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/819))
+- **MP4**:
+  - Fixed `trak.udta.meta.ilst` being parsed as `moov.udta.meta.ilst`, which let track-level tags override the global ones ([issue](https://github.com/Serial-ATA/lofty-rs/issues/816)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/819))
+  - Removed the atom identifier validity check ([issue](https://github.com/Serial-ATA/lofty-rs/issues/818)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/835))
 
 ## [0.26.0] - 2026-12-05
 

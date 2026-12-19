@@ -465,20 +465,6 @@ fn merge_insert() {
 }
 
 #[test_log::test]
-fn invalid_atom_type() {
-	let ilst = read_ilst_strict("tests/tags/assets/ilst/invalid_atom_type.ilst");
-
-	// The tag contains 3 items, however the last one has an invalid type. We will stop at that point, but retain the
-	// first two items.
-	assert_eq!(ilst.len(), 2);
-
-	assert_eq!(ilst.track().unwrap(), 1);
-	assert_eq!(ilst.track_total().unwrap(), 0);
-	assert_eq!(ilst.disk().unwrap(), 1);
-	assert_eq!(ilst.disk_total().unwrap(), 2);
-}
-
-#[test_log::test]
 fn invalid_string_encoding() {
 	let ilst = read_ilst_bestattempt("tests/tags/assets/ilst/invalid_string_encoding.ilst");
 
