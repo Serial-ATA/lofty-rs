@@ -13,6 +13,7 @@ use crate::mp4::writer::{AtomWriter, AtomWriterCompanion};
 use crate::picture::{MimeType, Picture};
 use crate::util::alloc::VecFallibleCapacity;
 use crate::util::io::FileLike;
+use crate::util::text::TextEncoding;
 
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -501,7 +502,7 @@ pub(super) fn build_ilst<'a>(
 				AtomIdent::Freeform { mean, name } => write_freeform(mean, name, write_handle)?,
 			}
 
-			write_atom_data(&atom.data, write_handle)?;
+			write_atom_data(&atom.data, write_handle, write_options)?;
 
 			let end = write_handle.stream_position()?;
 
@@ -554,17 +555,18 @@ where
 fn write_atom_data(
 	storage: &AtomDataStorageRef<'_>,
 	writer: &mut AtomWriterCompanion<'_>,
+	write_options: WriteOptions,
 ) -> Result<(), IlstEncodingError> {
 	match storage {
 		AtomDataStorageRef::Borrowed(storage) => {
 			for value in *storage {
-				write_atom_data_ref(&AtomDataRef::from(value), writer)?;
+				write_atom_data_ref(&AtomDataRef::from(value), writer, write_options)?;
 			}
 		},
-		AtomDataStorageRef::Single(value) => write_atom_data_ref(value, writer)?,
+		AtomDataStorageRef::Single(value) => write_atom_data_ref(value, writer, write_options)?,
 		AtomDataStorageRef::Multiple(values) => {
 			for value in values {
-				write_atom_data_ref(value, writer)?;
+				write_atom_data_ref(value, writer, write_options)?;
 			}
 		},
 	}
@@ -575,10 +577,15 @@ fn write_atom_data(
 fn write_atom_data_ref(
 	value: &AtomDataRef<'_>,
 	writer: &mut AtomWriterCompanion<'_>,
+	write_options: WriteOptions,
 ) -> Result<(), IlstEncodingError> {
 	match value {
 		AtomDataRef::UTF8(text) => write_data(DataType::Utf8, text.as_bytes(), writer),
-		AtomDataRef::UTF16(text) => write_data(DataType::Utf16, text.as_bytes(), writer),
+		AtomDataRef::UTF16(text) => {
+			let text =
+				TextEncoding::UTF16BE.encode(text, false, write_options.lossy_text_encoding)?;
+			write_data(DataType::Utf16, &text, writer)
+		},
 		AtomDataRef::Picture(pic) => write_picture(pic, writer),
 		AtomDataRef::SignedInteger(int) => write_signed_int(*int, writer),
 		AtomDataRef::UnsignedInteger(uint) => write_unsigned_int(*uint, writer),

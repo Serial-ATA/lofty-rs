@@ -27,7 +27,7 @@ impl From<IlstParseError> for TagParseError {
 #[derive(LoftyError)]
 #[error(message = "failed to write ilst tag")]
 pub(crate) struct IlstEncodingError {
-	#[error(from(std::io::Error, FileEncodingError))]
+	#[error(from(std::io::Error, FileEncodingError, crate::error::TextEncodingError,))]
 	source: Box<dyn core::error::Error + Send + Sync + 'static>,
 }
 

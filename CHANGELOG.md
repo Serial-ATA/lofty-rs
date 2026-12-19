@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ilst**: Fixed UTF-16 atoms being written with UTF-8 data ([PR](https://github.com/Serial-ATA/lofty-rs/pull/834))
+
 ## [0.26.0] - 2026-12-05
 
 ### Added
