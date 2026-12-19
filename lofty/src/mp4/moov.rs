@@ -60,6 +60,8 @@ impl Moov {
 							traks.push(mdia);
 						}
 
+						// <https://github.com/Serial-ATA/lofty-rs/issues/816>:
+						//
 						// `trak` can contain more children after `mdia` (such as `udta`). We must skip
 						// the remainder of the atom, otherwise those children will be read as if they
 						// were direct children of `moov`, and `trak.udta.meta.ilst` would be merged
