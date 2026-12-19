@@ -18,7 +18,7 @@ use crate::id3::lyrics3::v2::constants::{LYRICS3V2_FOOTER, LYRICS3V2_HEADER};
 use crate::id3::lyrics3::v2::errors::Lyrics3v2ParseError;
 use crate::id3::v1::error::Id3v1ParseError;
 use crate::id3::v2::error::Id3v2ParseError;
-use crate::io::{ReadFindExt, RevSearchEnd};
+use crate::io::{ReadFindExt, RevSearchEnd, RevSearchStart};
 use crate::macros::try_vec;
 use v2::header::Id3v2Header;
 
@@ -67,6 +67,7 @@ where
 
 		if !reader
 			.rfind(LYRICS3_HEADER.as_bytes())
+			.start_pos(RevSearchStart::FromCurrent)
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
@@ -102,6 +103,7 @@ where
 		// Don't trust the encoded tag size at this point, just search for the header
 		if !reader
 			.rfind(LYRICS3V2_HEADER.as_bytes())
+			.start_pos(RevSearchStart::FromCurrent)
 			.end_pos(RevSearchEnd::Pos(tag_end_pos.saturating_sub(MAX_TAG_SIZE)))
 			.search()?
 		{
@@ -308,7 +310,9 @@ where
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::config::ParseOptions;
+	use crate::config::{ParseOptions, WriteOptions};
+	use crate::id3::v1::Id3v1Tag;
+	use crate::tag::{Accessor, TagExt};
 
 	use std::io::Cursor;
 
@@ -366,5 +370,34 @@ mod tests {
 			10,
 			"`find_id3v2` should seek to the end of the tag"
 		);
+	}
+
+	// https://github.com/Serial-ATA/lofty-rs/issues/820
+	#[test_log::test]
+	fn lyrics3_header_id3v1_collision() {
+		let mut lyrics3 = lyrics3::v1::Lyrics3Tag::new();
+		lyrics3.lyrics = String::from("foobarbaz");
+
+		let mut tags = Cursor::new(Vec::new());
+		lyrics3.dump_to(&mut tags, WriteOptions::new()).unwrap();
+
+		let mut id3v1 = Id3v1Tag::new();
+		id3v1.set_title(String::from("LYRICSBEGIN"));
+
+		id3v1.dump_to(&mut tags, WriteOptions::new()).unwrap();
+		tags.rewind().unwrap();
+
+		find_id3v1(&mut tags, true, ParsingMode::BestAttempt)
+			.unwrap()
+			.expect("should find tag");
+		find_lyrics3(
+			&mut tags,
+			true,
+			ParseOptions::new().parsing_mode(ParsingMode::Strict),
+		)
+		.unwrap()
+		.expect("should find tag");
+
+		assert_eq!(tags.position(), 0, "should be back at the start");
 	}
 }
