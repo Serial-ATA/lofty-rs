@@ -3,6 +3,7 @@ use crate::error::{FileEncodingError, TagEncodingError, UnsupportedTagError};
 use crate::io::{FileLike, VerifiedFile};
 use crate::tag::{Accessor, Tag, TagSupport, TagType};
 
+use std::fs::OpenOptions;
 use std::path::Path;
 
 /// A set of common methods between tags
@@ -81,14 +82,9 @@ pub trait TagExt: Accessor + TagWriteExt + Into<Tag> + Sized + private::Sealed {
 		path: P,
 		write_options: WriteOptions,
 	) -> std::result::Result<(), FileEncodingError> {
-		TagExt::save_to(
-			self,
-			&mut std::fs::OpenOptions::new()
-				.read(true)
-				.write(true)
-				.open(path)?,
-			write_options,
-		)
+		let file =
+			VerifiedFile::new_from_path(path.as_ref(), OpenOptions::new().read(true).write(true))?;
+		do_save(self, file, write_options)
 	}
 
 	/// Save the tag to a [`FileLike`]
@@ -106,15 +102,7 @@ pub trait TagExt: Accessor + TagWriteExt + Into<Tag> + Sized + private::Sealed {
 		F: FileLike,
 	{
 		let file = VerifiedFile::new(file, write_options.parse_options)?;
-
-		// Empty tag writes are allowed for read-only formats, since they'll be stripped
-		let support = file.format().tag_support(self.tag_type());
-		if support == TagSupport::Unsupported || (!support.is_writable() && !self.is_empty()) {
-			return Err(FileEncodingError::from(UnsupportedTagError).with_format(file.format()));
-		}
-
-		let format = file.format();
-		<Self as TagWriteExt>::save_to(self, file, write_options).map_err(|e| e.with_format(format))
+		do_save(self, file, write_options)
 	}
 
 	#[allow(clippy::missing_errors_doc)]
@@ -162,6 +150,25 @@ pub trait TagExt: Accessor + TagWriteExt + Into<Tag> + Sized + private::Sealed {
 	///
 	/// NOTE: This will **not** remove any format-specific extras, such as flags
 	fn clear(&mut self);
+}
+
+fn do_save<T, F>(
+	tag: &T,
+	file: VerifiedFile<'_, F>,
+	write_options: WriteOptions,
+) -> std::result::Result<(), FileEncodingError>
+where
+	T: TagExt,
+	F: FileLike,
+{
+	// Empty tag writes are allowed for read-only formats, since they'll be stripped
+	let support = file.format().tag_support(tag.tag_type());
+	if support == TagSupport::Unsupported || (!support.is_writable() && !tag.is_empty()) {
+		return Err(FileEncodingError::from(UnsupportedTagError).with_format(file.format()));
+	}
+
+	let format = file.format();
+	<T as TagWriteExt>::save_to(tag, file, write_options).map_err(|e| e.with_format(format))
 }
 
 /// A reference to a concrete tag type (e.g., [`VorbisCommentsRef`] for [`VorbisComments`])

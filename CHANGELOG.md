@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed `trak.udta.meta.ilst` being parsed as `moov.udta.meta.ilst`, which let track-level tags override the global ones ([issue](https://github.com/Serial-ATA/lofty-rs/issues/816)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/819))
   - Removed the atom identifier validity check ([issue](https://github.com/Serial-ATA/lofty-rs/issues/818)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/835))
 - **ItemKey**: Added `ItemKey::Upc` ([PR](https://github.com/Serial-ATA/lofty-rs/pull/842))
+- **TagExt**: Format selection for `TagExt::save_to_path()` now matches `Probe::open()`/`TagType::remove_from_path()` ([issue](https://github.com/Serial-ATA/lofty-rs/issues/840)) ([PR](https://github.com/Serial-ATA/lofty-rs/pull/843))
 
 ## [0.26.0] - 2026-12-05
 
