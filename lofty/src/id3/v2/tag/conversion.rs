@@ -118,6 +118,7 @@ pub(crate) fn from_tag<'a>(
 			| ItemKey::MusicBrainzReleaseGroupId
 			| ItemKey::ReleaseCountry
 			| ItemKey::Barcode
+			| ItemKey::Upc
 			| ItemKey::Color
 			| ItemKey::Work => {
 				let (value, _) = take_item_text_and_description(item)?;

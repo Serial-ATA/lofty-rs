@@ -137,6 +137,7 @@ gen_map!(
 	"RELEASEDATE"                    => ReleaseDate,
 	"ISRC"                           => Isrc,
 	"Barcode"                        => Barcode,
+	"UPC"                            => Upc,
 	"ACOUSTID_ID"                    => AcoustId,
 	"ACOUSTID_FINGERPRINT"           => AcoustIdFingerprint,
 	"CatalogNumber"                  => CatalogNumber,
@@ -214,6 +215,7 @@ gen_map!(
 	"TDOR"                                  => OriginalReleaseDate,
 	"TSRC"                                  => Isrc,
 	"BARCODE"                               => Barcode,
+	"UPC"                                   => Upc,
 	"Acoustid Id"                           => AcoustId,
 	"Acoustid Fingerprint"                  => AcoustIdFingerprint,
 	"CATALOGNUMBER"                         => CatalogNumber,
@@ -429,7 +431,8 @@ gen_map!(
 	"ORIGINALDATE" | "ORIGINALYEAR"           => OriginalReleaseDate,
 	"RELEASEDATE"                             => ReleaseDate,
 	"ISRC"                                    => Isrc,
-	"BARCODE"                                 => Barcode,
+	"BARCODE" | "EAN/UPN"                     => Barcode,
+	"UPC"                                     => Upc,
 	"ACOUSTID_ID"                             => AcoustId,
 	"ACOUSTID_FINGERPRINT"                    => AcoustIdFingerprint,
 	"CATALOGNUMBER"                           => CatalogNumber,
@@ -823,6 +826,10 @@ gen_item_keys!(
 		/// [UPC]: https://en.wikipedia.org/wiki/Universal_Product_Code
 		/// [EAN]: https://en.wikipedia.org/wiki/European_Article_Number
 		@NUMERIC Barcode,
+		/// The [UPC] corresponding to the audio file.
+		///
+		/// [UPC]: https://en.wikipedia.org/wiki/Universal_Product_Code
+		@NUMERIC Upc,
 		/// [AcoustID] audio identifiers
 		///
 		/// Note that this may appear multiple times in a single tag.
