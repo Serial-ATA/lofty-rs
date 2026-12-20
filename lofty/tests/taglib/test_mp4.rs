@@ -369,7 +369,11 @@ fn test_properties_movement() {}
 
 #[test_log::test]
 fn test_fuzzed_file() {
-	let _f = get_file::<Mp4File>("tests/taglib/data/infloop.m4a");
+	let mut f = std::fs::OpenOptions::new()
+		.read(true)
+		.open("tests/taglib/data/infloop.m4a")
+		.unwrap();
+	let _ = Mp4File::read_from(&mut f, ParseOptions::new());
 }
 
 #[test_log::test]

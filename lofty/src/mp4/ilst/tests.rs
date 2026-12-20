@@ -33,12 +33,11 @@ fn read_ilst_bestattempt(path: &str) -> Ilst {
 }
 
 fn read_ilst_with_options(bytes: &[u8], parse_options: ParseOptions) -> Ilst {
-	let len = bytes.len();
-
 	let cursor = Cursor::new(bytes);
 	let mut reader = AtomReader::new(cursor, parse_options.parsing_mode).unwrap();
+	let mut ilst_atom = reader.next().unwrap().unwrap();
 
-	super::read::parse_ilst(&mut reader, parse_options, len as u64).unwrap()
+	super::read::parse_ilst(&mut ilst_atom, parse_options).unwrap()
 }
 
 fn verify_atom(ilst: &Ilst, ident: [u8; 4], data: &AtomData) {
@@ -100,18 +99,7 @@ fn parse_ilst() {
 		AtomData::UTF8(String::from("Foo title")),
 	));
 
-	let tag = crate::tag::utils::test_utils::read_path("tests/tags/assets/ilst/test.ilst");
-	let len = tag.len();
-
-	let cursor = Cursor::new(tag);
-	let mut reader = AtomReader::new(cursor, ParsingMode::Strict).unwrap();
-
-	let parsed_tag = super::read::parse_ilst(
-		&mut reader,
-		ParseOptions::new().parsing_mode(ParsingMode::Strict),
-		len as u64,
-	)
-	.unwrap();
+	let parsed_tag = read_ilst_strict("tests/tags/assets/ilst/test.ilst");
 
 	assert_eq!(expected_tag, parsed_tag);
 }
@@ -125,14 +113,13 @@ fn ilst_re_read() {
 		.dump_to(&mut writer, WriteOptions::default())
 		.unwrap();
 
-	let cursor = Cursor::new(&writer[8..]);
+	let cursor = Cursor::new(&writer);
 	let mut reader = AtomReader::new(cursor, ParsingMode::Strict).unwrap();
+	let mut ilst_atom = reader.next().unwrap().unwrap();
 
-	// Remove the ilst identifier and size
 	let temp_parsed_tag = super::read::parse_ilst(
-		&mut reader,
+		&mut ilst_atom,
 		ParseOptions::new().parsing_mode(ParsingMode::Strict),
-		(writer.len() - 8) as u64,
 	)
 	.unwrap();
 
@@ -141,18 +128,7 @@ fn ilst_re_read() {
 
 #[test_log::test]
 fn ilst_to_tag() {
-	let tag = crate::tag::utils::test_utils::read_path("tests/tags/assets/ilst/test.ilst");
-	let len = tag.len();
-
-	let cursor = Cursor::new(tag);
-	let mut reader = AtomReader::new(cursor, ParsingMode::Strict).unwrap();
-
-	let ilst = super::read::parse_ilst(
-		&mut reader,
-		ParseOptions::new().parsing_mode(ParsingMode::Strict),
-		len as u64,
-	)
-	.unwrap();
+	let ilst = read_ilst_strict("tests/tags/assets/ilst/test.ilst");
 
 	let tag: Tag = ilst.into();
 
@@ -264,18 +240,18 @@ fn trailing_padding() {
 	let mut ilst;
 	let old_free_size;
 	{
-		let ilst_bytes = &file_bytes[ILST_START..ILST_END];
+		let ilst_bytes = &file_bytes[ILST_START - 8..ILST_END];
 
 		old_free_size = u32::from_be_bytes(file_bytes[ILST_END..ILST_END + 4].try_into().unwrap());
 		assert_eq!(old_free_size, PADDING_SIZE as u32);
 
 		let cursor = Cursor::new(ilst_bytes);
 		let mut reader = AtomReader::new(cursor, ParsingMode::Strict).unwrap();
+		let mut ilst_atom = reader.next().unwrap().unwrap();
 
 		ilst = super::read::parse_ilst(
-			&mut reader,
+			&mut ilst_atom,
 			ParseOptions::new().parsing_mode(ParsingMode::Strict),
-			ilst_bytes.len() as u64,
 		)
 		.unwrap();
 	}
@@ -534,8 +510,6 @@ fn special_items_roundtrip() {
 	tag.dump_to(&mut tag_bytes, WriteOptions::default())
 		.unwrap();
 
-	tag_bytes.drain(..8); // Remove the ilst identifier and size for `read_ilst`
-
 	let tag_re_read = read_ilst_raw(
 		&tag_bytes[..],
 		ParseOptions::new().parsing_mode(ParsingMode::Strict),
@@ -548,8 +522,6 @@ fn special_items_roundtrip() {
 	let mut tag_bytes = Vec::new();
 	tag.dump_to(&mut tag_bytes, WriteOptions::default())
 		.unwrap();
-
-	tag_bytes.drain(..8); // Remove the ilst identifier and size for `read_ilst`
 
 	let generic_tag_re_read = read_ilst_raw(
 		&tag_bytes[..],
@@ -573,8 +545,7 @@ fn skip_reading_cover_art() {
 	let mut writer = Vec::new();
 	tag.dump_to(&mut writer, WriteOptions::new()).unwrap();
 
-	// Skip `ilst` header
-	let ilst = read_ilst_with_options(&writer[8..], ParseOptions::new().read_cover_art(false));
+	let ilst = read_ilst_with_options(&writer, ParseOptions::new().read_cover_art(false));
 	assert_eq!(ilst.len(), 1); // Artist, no picture
 	assert!(ilst.artist().is_some());
 }
@@ -676,8 +647,6 @@ fn utf16_text() {
 
 	let mut tag_bytes = Vec::new();
 	ilst.dump_to(&mut tag_bytes, WriteOptions::new()).unwrap();
-
-	tag_bytes.drain(..8); // Remove the ilst identifier and size for `read_ilst`
 
 	let ilst = read_ilst_raw(
 		&tag_bytes,

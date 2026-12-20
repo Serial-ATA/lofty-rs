@@ -5,60 +5,52 @@ use crate::config::{ParseOptions, ParsingMode};
 use crate::error::NotEnoughDataError;
 use crate::id3::v1::constants::GENRES;
 use crate::macros::try_vec;
-use crate::mp4::atom_info::{ATOM_HEADER_LEN, AtomInfo};
+use crate::mp4::atom_info::AtomInfo;
 use crate::mp4::error::AtomParseError;
 use crate::mp4::ilst::atom::AtomDataStorage;
 use crate::mp4::ilst::error::IlstParseError;
-use crate::mp4::read::{AtomReader, skip_atom};
+use crate::mp4::read::AtomHandle;
 use crate::picture::{MimeType, Picture, PictureType};
 use crate::tag::TagExt;
 use crate::util::text::{utf8_decode, utf16_decode_bytes};
 
 use std::borrow::Cow;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 
 pub(in crate::mp4) fn parse_ilst<R>(
-	reader: &mut AtomReader<R>,
+	ilst: &mut AtomHandle<'_, R>,
 	parse_options: ParseOptions,
-	len: u64,
 ) -> Result<Ilst, IlstParseError>
 where
 	R: Read + Seek,
 {
 	let parsing_mode = parse_options.parsing_mode;
 
-	let mut contents = try_vec![0; len as usize]?;
-	reader.read_exact(&mut contents)?;
-
-	let mut cursor = Cursor::new(contents);
-
-	let mut ilst_reader = AtomReader::new(&mut cursor, parsing_mode)?;
-
+	let mut ilst_reader = ilst.children();
 	let mut tag = Ilst::default();
 
 	let mut upgraded_gnres = Vec::new();
-	while let Ok(Some(atom)) = ilst_reader.next() {
-		if let AtomIdent::Fourcc(ref fourcc) = atom.ident {
-			match fourcc {
+	while let Ok(Some(mut atom)) = ilst_reader.next() {
+		if let AtomIdent::Fourcc(fourcc) = atom.info().ident {
+			match &fourcc {
 				b"free" | b"skip" => {
-					skip_atom(&mut ilst_reader, atom.extended, atom.len)?;
 					continue;
 				},
 				b"covr" => {
-					if parse_options.read_cover_art {
-						handle_covr(&mut ilst_reader, parsing_mode, &mut tag, &atom)
-							.map_err(|e| e.with_ident_if_not_present(atom.ident))?;
-					} else {
-						skip_atom(&mut ilst_reader, atom.extended, atom.len)?;
+					if !parse_options.read_cover_art {
+						continue;
 					}
+
+					handle_covr(&mut atom, parsing_mode, &mut tag)
+						.map_err(|e| e.with_ident_if_not_present(atom.into_info().ident))?;
 
 					continue;
 				},
 				b"gnre" => {
 					log::warn!("Encountered outdated 'gnre' atom");
 
-					let Some(atom_data) = parse_data_inner(&mut ilst_reader, parsing_mode, &atom)
-						.map_err(|e| e.with_ident_if_not_present(atom.ident))?
+					let Some(atom_data) = parse_data_inner(&mut atom, parsing_mode)
+						.map_err(|e| e.with_ident_if_not_present(atom.into_info().ident))?
 					else {
 						continue;
 					};
@@ -102,8 +94,8 @@ where
 				// Special case the "Album ID", as it has the code "BE signed integer" (21), but
 				// must be interpreted as a "BE 64-bit Signed Integer" (74)
 				b"plID" => {
-					if let Some(atom_data) = parse_data_inner(&mut ilst_reader, parsing_mode, &atom)
-						.map_err(|e| e.with_ident_if_not_present(atom.ident))?
+					if let Some(atom_data) = parse_data_inner(&mut atom, parsing_mode)
+						.map_err(|e| e.with_ident_if_not_present(atom.into_info().ident))?
 					{
 						let mut data = Vec::new();
 
@@ -132,8 +124,8 @@ where
 					continue;
 				},
 				b"cpil" | b"hdvd" | b"pcst" | b"pgap" | b"shwm" => {
-					if let Some(atom_data) = parse_data_inner(&mut ilst_reader, parsing_mode, &atom)
-						.map_err(|e| e.with_ident_if_not_present(atom.ident.clone()))?
+					if let Some(atom_data) = parse_data_inner(&mut atom, parsing_mode)
+						.map_err(|e| e.with_ident_if_not_present(atom.into_info().ident))?
 						&& let Some((_, content)) = atom_data.first()
 					{
 						// Any size integer is technically valid, we'll correct it on write.
@@ -141,7 +133,7 @@ where
 						let data = AtomData::Bool(is_true);
 
 						tag.atoms.push(Atom {
-							ident: AtomIdent::Fourcc(*fourcc),
+							ident: AtomIdent::Fourcc(fourcc),
 							data: AtomDataStorage::Single(data),
 						})
 					}
@@ -152,7 +144,7 @@ where
 			}
 		}
 
-		parse_data(&mut ilst_reader, parsing_mode, &mut tag, atom)?;
+		parse_data(atom, parsing_mode, &mut tag)?;
 	}
 
 	if parse_options.implicit_conversions && !upgraded_gnres.is_empty() {
@@ -173,10 +165,9 @@ where
 }
 
 fn parse_data<R>(
-	reader: &mut AtomReader<R>,
+	mut atom: AtomHandle<'_, R>,
 	parsing_mode: ParsingMode,
 	tag: &mut Ilst,
-	atom_info: AtomInfo,
 ) -> Result<(), IlstParseError>
 where
 	R: Read + Seek,
@@ -194,7 +185,9 @@ where
 		}
 	};
 
-	if let Some(mut atom_data) = parse_data_inner(reader, parsing_mode, &atom_info)? {
+	if let Some(mut atom_data) = parse_data_inner(&mut atom, parsing_mode)? {
+		let atom_info = atom.into_info();
+
 		// Most atoms we encounter are only going to have 1 value, so store them as such
 		if atom_data.len() == 1 {
 			let (flags, content) = atom_data.remove(0);
@@ -233,9 +226,8 @@ where
 const DATA_ATOM_IDENT: AtomIdent<'static> = AtomIdent::Fourcc(*b"data");
 
 fn parse_data_inner<R>(
-	reader: &mut AtomReader<R>,
+	atom: &mut AtomHandle<'_, R>,
 	parsing_mode: ParsingMode,
-	atom_info: &AtomInfo,
 ) -> Result<Option<Vec<(DataType, Vec<u8>)>>, AtomParseError>
 where
 	R: Read + Seek,
@@ -243,24 +235,13 @@ where
 	// An atom can contain multiple data atoms
 	let mut ret = Vec::new();
 
-	let atom_end = atom_info.start + atom_info.len;
-	let position = reader.stream_position()?;
-	assert!(
-		atom_end >= position,
-		"uncaught size mismatch, reader position: {position} (expected <= {atom_end})",
-	);
-
-	let to_read = atom_end - position;
-	let mut pos = 0;
-	while pos < to_read {
-		let Some(next_atom) = reader.next()? else {
-			break;
-		};
-
-		if next_atom.len < 16 {
+	let mut reader = atom.children();
+	while let Some(mut next_atom) = reader.next()? {
+		let next_atom_len = next_atom.info().len;
+		if next_atom_len < 16 {
 			log::warn!(
 				"Expected data atom to be at least 16 bytes, got {}. Stopping",
-				next_atom.len
+				next_atom_len
 			);
 			if parsing_mode == ParsingMode::Strict {
 				return Err(NotEnoughDataError::new(Some(16)).into());
@@ -269,7 +250,7 @@ where
 			break;
 		}
 
-		if next_atom.ident != DATA_ATOM_IDENT {
+		if next_atom.info().ident != DATA_ATOM_IDENT {
 			if parsing_mode == ParsingMode::Strict {
 				// Ident gets set later
 				return Err(AtomParseError::message(
@@ -280,37 +261,29 @@ where
 
 			log::warn!(
 				"Skipping unexpected atom {actual_ident:?}, expected {expected_ident:?}",
-				actual_ident = next_atom.ident,
+				actual_ident = next_atom.info().ident,
 				expected_ident = DATA_ATOM_IDENT
 			);
 
-			pos += next_atom.len;
-			skip_atom(reader, next_atom.extended, next_atom.len)?;
 			continue;
 		}
 
-		let Some(data_type) = parse_type_indicator(reader, parsing_mode)? else {
+		let Some(data_type) = parse_type_indicator(&mut next_atom, parsing_mode)? else {
 			log::warn!("Skipping atom with unknown type set");
-			let remaining_atom_len = next_atom.len - (ATOM_HEADER_LEN + 1);
-
-			reader.seek(SeekFrom::Current(remaining_atom_len as i64))?;
-			pos += remaining_atom_len;
 			continue;
 		};
 
 		// We don't care about the locale
-		reader.seek(SeekFrom::Current(4))?;
+		next_atom.seek(SeekFrom::Current(4))?;
 
-		let content_len = (next_atom.len - 16) as usize;
+		let content_len = (next_atom_len - 16) as usize;
 		if content_len > 0 {
 			let mut content = try_vec![0; content_len]?;
-			reader.read_exact(&mut content)?;
+			next_atom.read_exact(&mut content)?;
 			ret.push((data_type, content));
 		} else {
 			log::warn!("Skipping empty \"data\" atom");
 		}
-
-		pos += next_atom.len;
 	}
 
 	let ret = if ret.is_empty() { None } else { Some(ret) };
@@ -318,7 +291,7 @@ where
 }
 
 fn parse_type_indicator<R>(
-	reader: &mut AtomReader<R>,
+	reader: &mut AtomHandle<'_, R>,
 	parsing_mode: ParsingMode,
 ) -> Result<Option<DataType>, AtomParseError>
 where
@@ -375,15 +348,14 @@ fn parse_int(bytes: &[u8]) -> Result<i32, AtomParseError> {
 }
 
 fn handle_covr<R>(
-	reader: &mut AtomReader<R>,
+	atom: &mut AtomHandle<'_, R>,
 	parsing_mode: ParsingMode,
 	tag: &mut Ilst,
-	atom_info: &AtomInfo,
 ) -> Result<(), AtomParseError>
 where
 	R: Read + Seek,
 {
-	if let Some(atom_data) = parse_data_inner(reader, parsing_mode, atom_info)? {
+	if let Some(atom_data) = parse_data_inner(atom, parsing_mode)? {
 		let mut data = Vec::new();
 
 		let len = atom_data.len();
