@@ -26,7 +26,7 @@ pub trait TaggedFileExt {
 	/// ```
 	fn file_type(&self) -> FileType;
 
-	/// Returns all tags
+	/// Returns all tags as a slice.
 	///
 	/// # Examples
 	///
@@ -36,7 +36,7 @@ pub trait TaggedFileExt {
 	/// # fn main() -> Result<(), lofty::error::FileParseError> {
 	/// # let path_to_mp3 = "tests/files/assets/minimal/full_test.mp3";
 	/// // An MP3 file with 3 tags
-	/// let mut tagged_file = lofty::read_from_path(path_to_mp3)?;
+	/// let tagged_file = lofty::read_from_path(path_to_mp3)?;
 	///
 	/// let tags = tagged_file.tags();
 	///
@@ -44,6 +44,28 @@ pub trait TaggedFileExt {
 	/// # Ok(()) }
 	/// ```
 	fn tags(&self) -> &[Tag];
+
+	/// Returns an iterator which removes and yields the stored [`Tag`]s.
+	///
+	/// NOTE: This method removes all stored [`Tag`]s, regardless of whether or not they were
+	/// consumed. Any unconsumed values will be dropped along with the iterator.
+	///
+	/// # Examples
+	///
+	/// ```rust
+	/// use lofty::file::{FileType, TaggedFileExt};
+	///
+	/// # fn main() -> Result<(), lofty::error::FileParseError> {
+	/// # let path_to_mp3 = "tests/files/assets/minimal/full_test.mp3";
+	/// let mut tagged_file = lofty::read_from_path(path_to_mp3)?;
+	///
+	/// for tag in tagged_file.drain_tags() {
+	/// 	let (tag_items, pictures) = tag.into_parts();
+	/// 	// do something with the parsed data here
+	/// }
+	/// # Ok(()) }
+	/// ```
+	fn drain_tags(&mut self) -> impl ExactSizeIterator<Item = Tag>;
 
 	/// Returns the file type's primary [`TagType`]
 	///
@@ -371,6 +393,11 @@ impl TaggedFile {
 		self.tags
 			.retain(|t| self.ty.tag_support(t.tag_type()).is_readable());
 	}
+
+	/// Return [`FileProperties`] and [`Tag`]s parsed from the [`TaggedFile`], consuming it.
+	pub fn into_parts(self) -> (FileProperties, Vec<Tag>) {
+		(self.properties, self.tags)
+	}
 }
 
 impl TaggedFileExt for TaggedFile {
@@ -380,6 +407,10 @@ impl TaggedFileExt for TaggedFile {
 
 	fn tags(&self) -> &[Tag] {
 		self.tags.as_slice()
+	}
+
+	fn drain_tags(&mut self) -> impl ExactSizeIterator<Item = Tag> {
+		self.tags.drain(..)
 	}
 
 	fn tag(&self, tag_type: TagType) -> Option<&Tag> {
@@ -625,6 +656,10 @@ impl<F> TaggedFileExt for BoundTaggedFile<F> {
 
 	fn tags(&self) -> &[Tag] {
 		self.inner.tags()
+	}
+
+	fn drain_tags(&mut self) -> impl ExactSizeIterator<Item = Tag> {
+		self.inner.drain_tags()
 	}
 
 	fn tag(&self, tag_type: TagType) -> Option<&Tag> {

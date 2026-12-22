@@ -287,9 +287,17 @@ impl Tag {
 		self.pictures.len() as u32
 	}
 
-	/// Returns the stored [`TagItem`]s as a slice
+	/// Returns an iterator which yields references to the stored [`TagItem`]s.
 	pub fn items(&self) -> impl ExactSizeIterator<Item = &TagItem> + Clone {
 		self.items.iter()
+	}
+
+	/// Returns an iterator which removes and yields the stored [`TagItem`]s.
+	///
+	/// NOTE: This method removes all stored [`TagItem`]s, regardless of whether or not they were
+	/// consumed. Any unconsumed values will be dropped along with the iterator.
+	pub fn drain_items(&mut self) -> impl ExactSizeIterator<Item = TagItem> {
+		self.items.drain(..)
 	}
 
 	/// Returns all [`Popularimeter`] ratings
@@ -552,6 +560,14 @@ impl Tag {
 		&self.pictures
 	}
 
+	/// Returns an iterator which removes and yields the stored [`Picture`]s.
+	///
+	/// NOTE: This method removes all stored [`Picture`]s, regardless of whether or not they were
+	/// consumed. Any unconsumed values will be dropped along with the iterator.
+	pub fn drain_pictures(&mut self) -> impl ExactSizeIterator<Item = Picture> {
+		self.pictures.drain(..)
+	}
+
 	/// Returns the first occurrence of the [`PictureType`]
 	///
 	/// This is a convenience method for retrieving a picture by type without
@@ -651,6 +667,11 @@ impl Tag {
 	/// ```
 	pub fn remove_picture(&mut self, index: usize) -> Picture {
 		self.pictures.remove(index)
+	}
+
+	/// Returns all stored [`TagItem`]s and [`Picture`]s, consuming the [`Tag`].
+	pub fn into_parts(self) -> (Vec<TagItem>, Vec<Picture>) {
+		(self.items, self.pictures)
 	}
 }
 
