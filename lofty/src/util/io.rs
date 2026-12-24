@@ -12,6 +12,9 @@ use std::io::{BufReader, Cursor, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::ops::{Deref, DerefMut, Range, RangeBounds};
 use std::path::Path;
 
+pub(crate) trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
 // TODO: https://github.com/rust-lang/rust/issues/59359
 pub(crate) trait SeekStreamLen: Seek {
 	fn stream_len_hack(&mut self) -> std::io::Result<u64> {

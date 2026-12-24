@@ -8,7 +8,7 @@ use crate::macros::try_vec;
 use crate::mp4::atom_info::{ATOM_HEADER_LEN, AtomIdent, AtomInfo, FOURCC_LEN};
 use crate::mp4::error::{AtomParseError, Mp4ParseError};
 use crate::mp4::ilst::error::IlstEncodingError;
-use crate::mp4::read::{AtomReader, atom_tree, find_child_atom, meta_is_full, verify_mp4};
+use crate::mp4::read::{AtomReader, meta_is_full, verify_mp4};
 use crate::mp4::writer::{AtomWriter, AtomWriterCompanion};
 use crate::picture::{MimeType, Picture};
 use crate::util::alloc::VecFallibleCapacity;
@@ -62,18 +62,32 @@ where
 	);
 
 	atom_writer.start_write(|write_handle| -> Result<(), FileEncodingError> {
-		write_handle.seek(SeekFrom::Start(moov.info.data_start()))?;
-
 		let ilst = build_ilst(&mut tag.atoms, write_options)?;
 		let remove_tag = ilst.is_empty();
 
-		let udta = find_child_atom(
-			write_handle,
-			moov.info.data_len(),
-			*b"udta",
-			write_options.parse_options.parsing_mode,
-		)
-		.map_err(handle_atom_parse_error)?;
+		let (udta, meta) = {
+			let mut reader =
+				AtomReader::new(&mut *write_handle, write_options.parse_options.parsing_mode)?;
+			reader.seek(SeekFrom::Start(moov.info.start))?;
+
+			let mut udta = None;
+			let mut meta = None;
+
+			if let Some(mut moov_atom) = reader.next().map_err(handle_atom_parse_error)? {
+				let mut moov_children = moov_atom.children();
+				if let Some(mut udta_atom) = moov_children
+					.find(*b"udta")
+					.map_err(handle_atom_parse_error)?
+				{
+					meta = udta_atom
+						.find_child(*b"meta")
+						.map_err(handle_atom_parse_error)?;
+					udta = Some(udta_atom.into_info());
+				}
+			}
+
+			(udta, meta)
+		};
 
 		// Nothing to do
 		if remove_tag && udta.is_none() {
@@ -96,14 +110,6 @@ where
 			existing_udta_size = udta.len;
 			new_udta_size = existing_udta_size;
 
-			let meta = find_child_atom(
-				write_handle,
-				udta.data_len(),
-				*b"meta",
-				write_options.parse_options.parsing_mode,
-			)
-			.map_err(handle_atom_parse_error)?;
-
 			// Nothing to do
 			if remove_tag && meta.is_none() {
 				return Ok(());
@@ -116,9 +122,6 @@ where
 						meta.start,
 						meta.len
 					);
-
-					// We may encounter a non-full `meta` atom
-					meta_is_full(write_handle).map_err(handle_atom_parse_error)?;
 
 					// We can use the existing `udta` and `meta` atoms
 					save_to_existing(
@@ -182,15 +185,22 @@ fn find_existing_ilst(
 	remove_tag: bool,
 	write_options: WriteOptions,
 ) -> Result<Option<Range<u64>>, FileParseError> {
-	let (ilst_idx, tree) = atom_tree(
-		writer,
-		meta.data_len(),
-		b"ilst",
-		write_options.parse_options.parsing_mode,
-	)
-	.map_err(Into::<FileParseError>::into)?;
+	let mut reader = AtomReader::new(&mut *writer, write_options.parse_options.parsing_mode)?;
+	reader.seek(SeekFrom::Start(meta.start))?;
 
-	let Some(ilst_idx) = ilst_idx else {
+	let Some(mut meta_atom) = reader.next().map_err(Mp4ParseError::from)? else {
+		return Ok(None);
+	};
+
+	// We may encounter a non-full `meta` atom
+	let _ = meta_is_full(&mut meta_atom).map_err(Mp4ParseError::from)?;
+
+	let tree = meta_atom.children_info().map_err(Mp4ParseError::from)?;
+
+	let Some(ilst_idx) = tree
+		.iter()
+		.position(|atom| atom.ident == AtomIdent::Fourcc(*b"ilst"))
+	else {
 		// No existing `ilst`, we'll just append it at the end of `meta`
 		return Ok(None);
 	};

@@ -2,8 +2,8 @@ use crate::config::ParsingMode;
 use crate::error::FileEncodingError;
 use crate::mp4::atom_info::{AtomIdent, AtomInfo, IDENTIFIER_LEN};
 use crate::mp4::error::{AtomParseError, Mp4ParseError};
-use crate::mp4::read::{meta_is_full, skip_atom};
-use crate::util::io::FileLike;
+use crate::mp4::read::{AtomReader, meta_is_full};
+use crate::util::io::{FileLike, ReadSeek};
 
 use std::cell::{RefCell, RefMut};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
@@ -31,58 +31,46 @@ const IMPORTANT_CONTAINERS: &[[u8; 4]] = &[
 					*b"stbl",
 ];
 impl ContextualAtom {
-	pub(super) fn read<R>(
-		reader: &mut R,
-		reader_len: &mut u64,
-		parse_mode: ParsingMode,
-	) -> Result<Option<ContextualAtom>, AtomParseError>
-	where
-		R: Read + Seek,
-	{
-		if *reader_len == 0 {
-			return Ok(None);
-		}
-
-		let Some(info) = AtomInfo::read(reader, *reader_len, parse_mode)? else {
+	pub(super) fn read(
+		reader: &mut AtomReader<&mut dyn ReadSeek>,
+	) -> Result<Option<ContextualAtom>, AtomParseError> {
+		let Some(mut atom) = reader.next()? else {
 			return Ok(None);
 		};
 
-		match info.ident {
+		match atom.info().ident {
 			AtomIdent::Fourcc(ident) if IMPORTANT_CONTAINERS.contains(&ident) => {},
 			_ => {
-				*reader_len = reader_len.saturating_sub(info.len);
-
 				// We don't care about the atom's contents
-				skip_atom(reader, info.extended, info.len)?;
 				return Ok(Some(ContextualAtom {
-					info,
+					info: atom.into_info(),
 					children: Vec::new(),
 				}));
 			},
 		}
 
-		let mut len = info.data_len();
-		let mut children = Vec::new();
-
 		// See meta_is_full for details
-		if info.ident == META_ATOM_IDENT && meta_is_full(reader)? {
-			len -= 4;
+		if atom.info().ident == META_ATOM_IDENT {
+			let _ = meta_is_full(&mut atom)?;
 		}
 
-		while let Some(child) = Self::read(reader, &mut len, parse_mode)? {
+		let mut children = Vec::new();
+		let mut child_reader = atom.children_erased();
+		while let Some(child) = Self::read(&mut child_reader)? {
 			children.push(child);
 		}
 
-		if len != 0 {
+		if child_reader.remaining_size() != 0 {
 			return Err(AtomParseError::message(
-				Some(info.ident),
+				Some(atom.into_info().ident),
 				"unable to read entire container",
 			));
 		}
 
-		*reader_len = reader_len.saturating_sub(info.len);
-		// reader.seek(SeekFrom::Current(*reader_len as i64))?; // Skip any remaining bytes
-		Ok(Some(ContextualAtom { info, children }))
+		Ok(Some(ContextualAtom {
+			info: atom.into_info(),
+			children,
+		}))
 	}
 
 	/// This finds all instances of the `expected` fourcc within the atom's children
@@ -147,10 +135,13 @@ impl AtomWriter {
 		let mut contents = Cursor::new(Vec::new());
 		file.read_to_end(contents.get_mut())?;
 
-		let mut len = contents.get_ref().len() as u64;
 		let mut atoms = Vec::new();
-		while let Some(atom) = ContextualAtom::read(&mut contents, &mut len, parse_mode)? {
-			atoms.push(atom);
+		{
+			let contents_reader: &mut dyn ReadSeek = &mut contents;
+			let mut reader = AtomReader::new(contents_reader, parse_mode)?;
+			while let Some(atom) = ContextualAtom::read(&mut reader)? {
+				atoms.push(atom);
+			}
 		}
 
 		contents.rewind()?;

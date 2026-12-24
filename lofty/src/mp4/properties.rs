@@ -1,16 +1,13 @@
 use super::atom_info::{AtomIdent, AtomInfo};
-use super::read::{AtomReader, find_child_atom, skip_atom};
+use super::read::{AtomHandle, AtomReader};
 use crate::config::ParsingMode;
-use crate::macros::try_vec;
 use crate::mp4::error::{AtomParseError, Mp4ParseError};
 use crate::properties::FileProperties;
 use crate::util::alloc::VecFallibleCapacity;
 use crate::util::math::RoundedDivision;
 
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
-
-use byteorder::{BigEndian, ReadBytesExt};
 
 /// An MP4 file's audio codec
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -307,49 +304,36 @@ where
 		mdhd = None;
 		minf = None;
 
-		reader.seek(SeekFrom::Start(mdia.data_start()))?;
+		reader.seek(SeekFrom::Start(mdia.start))?;
+		let Some(mut mdia_atom) = reader.next()? else {
+			continue;
+		};
 
-		let mut read = 8;
-		while read < mdia.len {
-			let Some(atom) = reader.next()? else { break };
-
-			read += atom.len;
-
-			if let AtomIdent::Fourcc(fourcc) = atom.ident {
+		let mut mdia_reader = mdia_atom.children();
+		while let Some(mut atom) = mdia_reader.next()? {
+			if let AtomIdent::Fourcc(fourcc) = atom.info().ident {
 				match &fourcc {
-					b"mdhd" => {
-						skip_atom(reader, atom.extended, atom.len)?;
-						mdhd = Some(atom)
-					},
+					b"mdhd" => mdhd = Some(atom.into_info()),
 					b"hdlr" => {
-						if atom.len < 20 {
+						if atom.info().len < 20 {
 							log::warn!("Incomplete 'hdlr' atom, skipping");
-							skip_atom(reader, atom.extended, atom.len)?;
 							continue;
 						}
 
 						// The hdlr atom is followed by 8 zeros
-						reader.seek(SeekFrom::Current(8))?;
+						atom.seek(SeekFrom::Current(8))?;
 
 						let mut handler_type = [0; 4];
-						reader.read_exact(&mut handler_type)?;
+						atom.read_exact(&mut handler_type)?;
 
 						if &handler_type == b"soun" {
 							audio_track = true
 						}
-
-						skip_atom(reader, atom.extended, atom.len - 12)?;
 					},
-					b"minf" => minf = Some(atom),
-					_ => {
-						skip_atom(reader, atom.extended, atom.len)?;
-					},
+					b"minf" => minf = Some(atom.into_info()),
+					_ => {},
 				}
-
-				continue;
 			}
-
-			skip_atom(reader, atom.extended, atom.len)?;
 		}
 	}
 
@@ -374,32 +358,32 @@ struct Mdhd {
 impl Mdhd {
 	const IDENT: AtomIdent<'static> = AtomIdent::Fourcc(*b"mdhd");
 
-	fn parse<R>(reader: &mut AtomReader<R>) -> Result<Self, AtomParseError>
+	fn parse<R>(atom: &mut AtomHandle<'_, R>) -> Result<Self, AtomParseError>
 	where
-		R: Read + Seek,
+		R: Read,
 	{
-		fn parse_inner<R>(reader: &mut AtomReader<R>) -> Result<Mdhd, AtomParseError>
+		fn parse_inner<R>(atom: &mut AtomHandle<'_, R>) -> Result<Mdhd, AtomParseError>
 		where
-			R: Read + Seek,
+			R: Read,
 		{
-			let version = reader.read_u8()?;
-			let _flags = reader.read_uint(3)?;
+			let version = atom.read_u8()?;
+			let _flags = atom.read_uint(3)?;
 
 			let (timescale, duration) = if version == 1 {
 				// We don't care about these two values
-				let _creation_time = reader.read_u64()?;
-				let _modification_time = reader.read_u64()?;
+				let _creation_time = atom.read_u64()?;
+				let _modification_time = atom.read_u64()?;
 
-				let timescale = reader.read_u32()?;
-				let duration = reader.read_u64()?;
+				let timescale = atom.read_u32()?;
+				let duration = atom.read_u64()?;
 
 				(timescale, duration)
 			} else {
-				let _creation_time = reader.read_u32()?;
-				let _modification_time = reader.read_u32()?;
+				let _creation_time = atom.read_u32()?;
+				let _modification_time = atom.read_u32()?;
 
-				let timescale = reader.read_u32()?;
-				let duration = reader.read_u32()?;
+				let timescale = atom.read_u32()?;
+				let duration = atom.read_u32()?;
 
 				(timescale, u64::from(duration))
 			};
@@ -410,7 +394,7 @@ impl Mdhd {
 			})
 		}
 
-		parse_inner(reader).map_err(|e| e.with_ident(Self::IDENT))
+		parse_inner(atom).map_err(|e| e.with_ident(Self::IDENT))
 	}
 }
 
@@ -432,22 +416,22 @@ struct Stts {
 impl Stts {
 	const IDENT: AtomIdent<'static> = AtomIdent::Fourcc(*b"stts");
 
-	fn parse<R>(reader: &mut R) -> Result<Self, AtomParseError>
+	fn parse<R>(atom: &mut AtomHandle<'_, R>) -> Result<Self, AtomParseError>
 	where
 		R: Read,
 	{
-		fn parse_inner<R>(reader: &mut R) -> Result<Stts, AtomParseError>
+		fn parse_inner<R>(atom: &mut AtomHandle<'_, R>) -> Result<Stts, AtomParseError>
 		where
 			R: Read,
 		{
-			let _version_and_flags = reader.read_uint::<BigEndian>(4)?;
+			let _version_and_flags = atom.read_uint(4)?;
 
-			let entry_count = reader.read_u32::<BigEndian>()?;
+			let entry_count = atom.read_u32()?;
 			let mut entries = Vec::try_with_capacity_stable(entry_count as usize)?;
 
 			for _ in 0..entry_count {
-				let sample_count = reader.read_u32::<BigEndian>()?;
-				let sample_duration = reader.read_u32::<BigEndian>()?;
+				let sample_count = atom.read_u32()?;
+				let sample_duration = atom.read_u32()?;
 
 				entries.push(SttsEntry {
 					_sample_count: sample_count,
@@ -458,12 +442,11 @@ impl Stts {
 			Ok(Stts { entries })
 		}
 
-		parse_inner(reader).map_err(|e| e.with_ident(Self::IDENT))
+		parse_inner(atom).map_err(|e| e.with_ident(Self::IDENT))
 	}
 }
 
 struct Minf {
-	stsd_data: Vec<u8>,
 	stts: Option<Stts>,
 }
 
@@ -471,78 +454,56 @@ impl Minf {
 	const IDENT: AtomIdent<'static> = AtomIdent::Fourcc(*b"minf");
 
 	fn parse<R>(
-		reader: &mut AtomReader<R>,
-		len: u64,
-		parse_mode: ParsingMode,
+		minf: &mut AtomHandle<'_, R>,
+		properties: &mut Mp4Properties,
 	) -> Result<Option<Self>, AtomParseError>
 	where
 		R: Read + Seek,
 	{
 		fn parse_inner<R>(
-			reader: &mut AtomReader<R>,
-			len: u64,
-			parse_mode: ParsingMode,
+			minf: &mut AtomHandle<'_, R>,
+			properties: &mut Mp4Properties,
 		) -> Result<Option<Minf>, AtomParseError>
 		where
 			R: Read + Seek,
 		{
-			let Some(stbl) = find_child_atom(reader, len, *b"stbl", parse_mode)? else {
+			let mut found_stsd = false;
+			let mut stts = None;
+
+			let mut minf_reader = minf.children();
+			let Some(mut stbl) = minf_reader.find(*b"stbl")? else {
 				return Ok(None);
 			};
 
-			let mut stsd_data = None;
-			let mut stts = None;
-
-			let mut read = 0;
-			while read < stbl.data_len() {
-				let Some(atom) = reader.next()? else { break };
-
-				read += atom.len;
-
-				if let AtomIdent::Fourcc(fourcc) = atom.ident {
+			let mut stbl_reader = stbl.children();
+			while let Some(mut atom) = stbl_reader.next()? {
+				if let AtomIdent::Fourcc(fourcc) = atom.info().ident {
 					match &fourcc {
 						b"stsd" => {
-							fn parse_stsd<R>(
-								reader: &mut AtomReader<R>,
-								atom: &AtomInfo,
-							) -> Result<Vec<u8>, AtomParseError>
-							where
-								R: Read + Seek,
-							{
-								let mut stsd = try_vec![0; atom.data_len() as usize]?;
-								reader.read_exact(&mut stsd)?;
-								Ok(stsd)
-							}
-
-							stsd_data = Some(
-								parse_stsd(reader, &atom).map_err(|e| e.with_ident(atom.ident))?,
-							);
+							read_stsd(&mut atom, properties)?;
+							found_stsd = true;
 						},
-						b"stts" => stts = Some(Stts::parse(reader)?),
-						_ => {
-							skip_atom(reader, atom.extended, atom.len)?;
-						},
+						b"stts" => stts = Some(Stts::parse(&mut atom)?),
+						_ => {},
 					}
-
-					continue;
 				}
 			}
 
-			let Some(stsd_data) = stsd_data else {
+			if !found_stsd {
 				return Ok(None);
-			};
+			}
 
-			Ok(Some(Minf { stsd_data, stts }))
+			Ok(Some(Minf { stts }))
 		}
 
-		parse_inner(reader, len, parse_mode).map_err(|e| e.with_ident_if_not_present(Self::IDENT))
+		parse_inner(minf, properties).map_err(|e| e.with_ident_if_not_present(Self::IDENT))
 	}
 }
 
 const STSD_IDENT: AtomIdent<'static> = AtomIdent::Fourcc(*b"stsd");
 
 fn read_stsd<R>(
-	reader: &mut AtomReader<R>,
+	stsd: &mut AtomHandle<'_, R>,
 	properties: &mut Mp4Properties,
 ) -> Result<(), AtomParseError>
 where
@@ -552,41 +513,44 @@ where
 	const MAX_SUPPORTED_ENTRY_VERSION: u16 = 2;
 
 	fn read_inner<R>(
-		reader: &mut AtomReader<R>,
+		stsd: &mut AtomHandle<'_, R>,
 		properties: &mut Mp4Properties,
 	) -> Result<(), AtomParseError>
 	where
 		R: Read + Seek,
 	{
+		let stsd_len = stsd.info().len;
+
 		// Skipping 4 bytes
 		// Version (1)
 		// Flags (3)
-		reader.seek(SeekFrom::Current(4))?;
-		let num_sample_entries = reader.read_u32()?;
+		stsd.seek(SeekFrom::Current(4))?;
+		let num_sample_entries = stsd.read_u32()?;
 
+		let mut entries = stsd.children();
 		for _ in 0..num_sample_entries {
-			let Some(atom) = reader.next()? else {
+			let Some(mut atom) = entries.next()? else {
 				// ident gets set later
 				return Err(AtomParseError::message(None, "expected sample entry atom"));
 			};
 
-			if atom.extended {
+			if atom.info().extended {
 				return Err(AtomParseError::message(
 					None,
 					"extended atoms are not supported in `stsd`",
 				));
 			}
 
-			let AtomIdent::Fourcc(ref descriptor_format) = atom.ident else {
+			let AtomIdent::Fourcc(descriptor_format) = atom.info().ident else {
 				return Err(AtomParseError::message(None, "unexpected freeform atom"));
 			};
 
 			// Skipping 8 bytes
 			// Reserved (6)
 			// Data reference index (2)
-			reader.seek(SeekFrom::Current(8))?;
+			atom.seek(SeekFrom::Current(8))?;
 
-			let stsd_version = reader.read_u16()?;
+			let stsd_version = atom.read_u16()?;
 			if !(MIN_SUPPORTED_ENTRY_VERSION..=MAX_SUPPORTED_ENTRY_VERSION).contains(&stsd_version)
 			{
 				return Err(AtomParseError::message(None, "unsupported `stsd` version"));
@@ -595,29 +559,28 @@ where
 			// Skipping 6 bytes
 			// Revision level (2)
 			// Vendor (4)
-			reader.seek(SeekFrom::Current(6))?;
+			atom.seek(SeekFrom::Current(6))?;
 
-			properties.channels = Some(reader.read_u16()? as u8);
+			properties.channels = Some(atom.read_u16()? as u8);
 
 			// Skipping 6 bytes
 			// Sample size (2)
 			// Compression ID (2)
 			// Packet size (2)
-			reader.seek(SeekFrom::Current(6))?;
+			atom.seek(SeekFrom::Current(6))?;
 
 			// 16.16 fixed point number
-			properties.sample_rate = Some(reader.read_u32()? >> 16);
+			properties.sample_rate = Some(atom.read_u32()? >> 16);
 
-			let mut offset = reader.stream_position()?;
 			if stsd_version == 1 {
 				// Skipping 16 bytes
 				// Samples per packet (4)
 				// Bytes per packet (4)
 				// Bytes per frame (4)
 				// Bytes per sample (4)
-				offset = reader.seek(SeekFrom::Current(16))?;
+				atom.seek(SeekFrom::Current(16))?;
 			} else if stsd_version == 2 {
-				let extension_struct_size = reader.read_u32()?;
+				let extension_struct_size = atom.read_u32()?;
 
 				// Skipping (at least) 32 bytes
 				// Sample rate 64 (8)
@@ -628,15 +591,15 @@ where
 				// Bytes per audio packet (4)
 				// LPCM frames per audio packet (4)
 				// Struct size (variable)
-				offset = reader.seek(SeekFrom::Current(32 + i64::from(extension_struct_size)))?;
+				atom.seek(SeekFrom::Current(32 + i64::from(extension_struct_size)))?;
 			}
 
-			match descriptor_format {
-				b"mp4a" => mp4a_properties(reader, properties)
+			match &descriptor_format {
+				b"mp4a" => mp4a_properties(&mut atom, properties)
 					.map_err(|e| e.with_ident_if_not_present(AtomIdent::Fourcc(*b"mp4a")))?,
-				b"alac" => alac_properties(reader, properties)
+				b"alac" => alac_properties(&mut atom, stsd_len, properties)
 					.map_err(|e| e.with_ident_if_not_present(AtomIdent::Fourcc(*b"alac")))?,
-				b"fLaC" => flac_properties(reader, properties)
+				b"fLaC" => flac_properties(&mut atom, properties)
 					.map_err(|e| e.with_ident_if_not_present(AtomIdent::Fourcc(*b"fLaC")))?,
 				// Maybe do these?
 				// TODO: dops (opus)
@@ -645,8 +608,6 @@ where
 				// Special case to detect encrypted files
 				b"drms" => {
 					properties.drm_protected = true;
-					skip_atom(reader, false, offset - atom.start)
-						.map_err(|e| e.with_ident(atom.ident))?;
 					continue;
 				},
 				_ => {
@@ -654,7 +615,6 @@ where
 						"Found unsupported sample entry: {:?}",
 						descriptor_format.escape_ascii().to_string()
 					);
-					skip_atom(reader, false, offset - atom.start)?;
 					continue;
 				},
 			}
@@ -667,7 +627,7 @@ where
 		Ok(())
 	}
 
-	read_inner(reader, properties).map_err(|e| e.with_ident_if_not_present(STSD_IDENT))
+	read_inner(stsd, properties).map_err(|e| e.with_ident_if_not_present(STSD_IDENT))
 }
 
 pub(super) fn read_properties<R>(
@@ -682,11 +642,16 @@ where
 	// We need the mdhd and minf atoms from the audio track
 	let AudioTrak { mdhd, minf } = find_audio_trak(reader, traks)?;
 
-	reader.seek(SeekFrom::Start(mdhd.data_start()))?;
+	reader.seek(SeekFrom::Start(mdhd.start))?;
+	let Some(mut mdhd_atom) = reader.next()? else {
+		return Err(
+			AtomParseError::message(Some(Mdhd::IDENT), "failed to read \"mdhd\" atom").into(),
+		);
+	};
 	let Mdhd {
 		timescale,
 		duration,
-	} = Mdhd::parse(reader)?;
+	} = Mdhd::parse(&mut mdhd_atom)?;
 
 	// We create the properties here, since it is possible the other information isn't available
 	let mut properties = Mp4Properties::default();
@@ -701,16 +666,13 @@ where
 		return Ok(properties);
 	};
 
-	reader.seek(SeekFrom::Start(minf_info.data_start()))?;
-	let Some(Minf { stsd_data, stts }) = Minf::parse(reader, minf_info.data_len(), parse_mode)?
-	else {
+	reader.seek(SeekFrom::Start(minf_info.start))?;
+	let Some(mut minf_atom) = reader.next()? else {
 		return Ok(properties);
 	};
-
-	// `stsd` contains the majority of the audio properties
-	let mut cursor = Cursor::new(&*stsd_data);
-	let mut stsd_reader = AtomReader::new(&mut cursor, parse_mode)?;
-	read_stsd(&mut stsd_reader, &mut properties)?;
+	let Some(Minf { stts }) = Minf::parse(&mut minf_atom, &mut properties)? else {
+		return Ok(properties);
+	};
 
 	// We do the mdat check up here, so we have access to the entire file
 	if duration > 0 {
@@ -770,7 +732,7 @@ pub(crate) const SAMPLE_RATES: [u32; 15] = [
 ];
 
 fn mp4a_properties<R>(
-	stsd: &mut AtomReader<R>,
+	mp4a: &mut AtomHandle<'_, R>,
 	properties: &mut Mp4Properties,
 ) -> Result<(), AtomParseError>
 where
@@ -784,11 +746,12 @@ where
 	properties.codec = Some(Mp4Codec::AAC);
 
 	// This information is often followed by an esds (elementary stream descriptor) atom containing the bitrate
-	let Ok(Some(esds)) = stsd.next() else {
+	let mut mp4a_reader = mp4a.children();
+	let Ok(Some(mut esds)) = mp4a_reader.next() else {
 		return Ok(());
 	};
 
-	if esds.ident != AtomIdent::Fourcc(*b"esds") {
+	if esds.info().ident != AtomIdent::Fourcc(*b"esds") {
 		return Ok(());
 	}
 
@@ -797,21 +760,21 @@ where
 	// Flags (3)
 	//
 	// Otherwise, we don't know how to handle it, and can simply bail.
-	if stsd.read_u32()? != 0 {
+	if esds.read_u32()? != 0 {
 		return Ok(());
 	}
 
-	let descriptor = Descriptor::read(stsd)?;
+	let descriptor = Descriptor::read(&mut esds)?;
 	if descriptor.tag == ELEMENTARY_DESCRIPTOR_TAG {
 		// Skipping 3 bytes
 		// Elementary stream ID (2)
 		// Flags (1)
-		stsd.seek(SeekFrom::Current(3))?;
+		esds.seek(SeekFrom::Current(3))?;
 
 		// There is another descriptor embedded in the previous one
-		let descriptor = Descriptor::read(stsd)?;
+		let descriptor = Descriptor::read(&mut esds)?;
 		if descriptor.tag == DECODER_CONFIG_TAG {
-			let codec = stsd.read_u8()?;
+			let codec = esds.read_u8()?;
 
 			properties.codec = match codec {
 				0x40 | 0x41 | 0x66 | 0x67 | 0x68 => Some(Mp4Codec::AAC),
@@ -823,12 +786,12 @@ where
 			// Stream type (1)
 			// Buffer size (3)
 			// Max bitrate (4)
-			stsd.seek(SeekFrom::Current(8))?;
+			esds.seek(SeekFrom::Current(8))?;
 
-			let average_bitrate = stsd.read_u32()?;
+			let average_bitrate = esds.read_u32()?;
 
 			// Yet another descriptor to check
-			let descriptor = Descriptor::read(stsd)?;
+			let descriptor = Descriptor::read(&mut esds)?;
 			if descriptor.tag == DECODER_SPECIFIC_DESCRIPTOR_TAG {
 				// https://wiki.multimedia.cx/index.php?title=MPEG-4_Audio#Audio_Specific_Config
 				//
@@ -839,8 +802,8 @@ where
 				// if (frequency index == 15)
 				//     24 bits: frequency
 				// 4 bits: channel configuration
-				let byte_a = stsd.read_u8()?;
-				let byte_b = stsd.read_u8()?;
+				let byte_a = esds.read_u8()?;
+				let byte_b = esds.read_u8()?;
 
 				let mut object_type = byte_a >> 3;
 				let mut frequency_index = ((byte_a & 0x07) << 1) | (byte_b >> 7);
@@ -863,13 +826,13 @@ where
 					// 15 means the sample rate is stored in the next 24 bits
 					0x0F => {
 						let sample_rate;
-						let explicit_sample_rate = stsd.read_u24()?;
+						let explicit_sample_rate = esds.read_u24()?;
 						if extended_object_type {
 							sample_rate = explicit_sample_rate >> 1;
 							channel_conf = ((explicit_sample_rate >> 4) & 0x0F) as u8;
 						} else {
 							sample_rate = explicit_sample_rate << 1;
-							let byte_c = stsd.read_u8()?;
+							let byte_c = esds.read_u8()?;
 
 							channel_conf =
 								((explicit_sample_rate & 0x80) as u8 | (byte_c >> 1)) & 0x0F;
@@ -884,7 +847,7 @@ where
 						properties.sample_rate = Some(SAMPLE_RATES[i as usize]);
 
 						if extended_object_type {
-							let byte_c = stsd.read_u8()?;
+							let byte_c = esds.read_u8()?;
 							channel_conf = (byte_b & 1) | (byte_c & 0xE0);
 						} else {
 							channel_conf = (byte_b >> 3) & 0x0F;
@@ -903,14 +866,14 @@ where
 				// We just check for ALS here, might extend it for more codes eventually
 				if object_type == 36 {
 					let mut ident = [0; 5];
-					stsd.read_exact(&mut ident)?;
+					esds.read_exact(&mut ident)?;
 
 					if &ident == b"\0ALS\0" {
-						properties.sample_rate = Some(stsd.read_u32()?);
+						properties.sample_rate = Some(esds.read_u32()?);
 
 						// Sample count
-						stsd.seek(SeekFrom::Current(4))?;
-						properties.channels = Some(stsd.read_u16()? as u8 + 1);
+						esds.seek(SeekFrom::Current(4))?;
+						properties.channels = Some(esds.read_u16()? as u8 + 1);
 					}
 				}
 			}
@@ -925,25 +888,27 @@ where
 }
 
 fn alac_properties<R>(
-	stsd: &mut AtomReader<R>,
+	alac: &mut AtomHandle<'_, R>,
+	stsd_len: u64,
 	properties: &mut Mp4Properties,
 ) -> Result<(), AtomParseError>
 where
 	R: Read + Seek,
 {
-	// With ALAC, we can expect the length to be exactly 88 (80 here since we removed the size and identifier)
-	if stsd.len() != 80 {
+	// With ALAC, we can expect the `stsd` atom length to be exactly 88
+	if stsd_len != 88 {
 		return Ok(());
 	}
 
 	// Unlike the "mp4a" atom, we cannot read the data that immediately follows it
 	// For ALAC, we have to skip the first "alac" atom entirely, and read the one that
 	// immediately follows it.
-	let Ok(Some(alac)) = stsd.next() else {
+	let mut alac_children = alac.children();
+	let Ok(Some(mut alac)) = alac_children.next() else {
 		return Ok(());
 	};
 
-	if alac.ident != AtomIdent::Fourcc(*b"alac") {
+	if alac.info().ident != AtomIdent::Fourcc(*b"alac") {
 		return Ok(());
 	}
 
@@ -953,33 +918,33 @@ where
 	// Version (4)
 	// Samples per frame (4)
 	// Compatible version (1)
-	stsd.seek(SeekFrom::Current(9))?;
+	alac.seek(SeekFrom::Current(9))?;
 
 	// Sample size (1)
-	let sample_size = stsd.read_u8()?;
+	let sample_size = alac.read_u8()?;
 	properties.bit_depth = Some(sample_size);
 
 	// Skipping 3 bytes
 	// Rice history mult (1)
 	// Rice initial history (1)
 	// Rice parameter limit (1)
-	stsd.seek(SeekFrom::Current(3))?;
+	alac.seek(SeekFrom::Current(3))?;
 
-	properties.channels = Some(stsd.read_u8()?);
+	properties.channels = Some(alac.read_u8()?);
 
 	// Skipping 6 bytes
 	// Max run (2)
 	// Max frame size (4)
-	stsd.seek(SeekFrom::Current(6))?;
+	alac.seek(SeekFrom::Current(6))?;
 
-	properties.audio_bitrate = Some(stsd.read_u32()? / 1000);
-	properties.sample_rate = Some(stsd.read_u32()?);
+	properties.audio_bitrate = Some(alac.read_u32()? / 1000);
+	properties.sample_rate = Some(alac.read_u32()?);
 
 	Ok(())
 }
 
 fn flac_properties<R>(
-	stsd: &mut AtomReader<R>,
+	flac: &mut AtomHandle<'_, R>,
 	properties: &mut Mp4Properties,
 ) -> Result<(), AtomParseError>
 where
@@ -988,11 +953,12 @@ where
 	properties.codec = Some(Mp4Codec::FLAC);
 
 	// There should be a dfla atom, but it's not worth erroring if absent.
-	let Some(dfla) = stsd.next()? else {
+	let mut flac_children = flac.children();
+	let Some(mut dfla) = flac_children.next()? else {
 		return Ok(());
 	};
 
-	if dfla.ident != AtomIdent::Fourcc(*b"dfLa") {
+	if dfla.info().ident != AtomIdent::Fourcc(*b"dfLa") {
 		return Ok(());
 	}
 
@@ -1000,14 +966,14 @@ where
 	//
 	// Version (1)
 	// Flags (3)
-	stsd.seek(SeekFrom::Current(4))?;
+	dfla.seek(SeekFrom::Current(4))?;
 
-	if dfla.len - 12 < 18 {
+	if dfla.info().len - 12 < 18 {
 		// The atom isn't long enough to hold a STREAMINFO block, also not worth an error.
 		return Ok(());
 	}
 
-	let stream_info_block = crate::flac::block::Block::read(stsd, |_| true)
+	let stream_info_block = crate::flac::block::Block::read(&mut dfla, |_| true)
 		.map_err(|e| AtomParseError::new(STSD_IDENT, e.into()))?;
 	let flac_properties =
 		crate::flac::properties::read_properties(&mut &stream_info_block.content[..], 0, 0)?;
@@ -1029,11 +995,9 @@ where
 	reader.rewind()?;
 
 	while let Ok(Some(atom)) = reader.next() {
-		if atom.ident == AtomIdent::Fourcc(*b"mdat") {
-			return Ok(atom.data_len());
+		if atom.info().ident == AtomIdent::Fourcc(*b"mdat") {
+			return Ok(atom.info().data_len());
 		}
-
-		skip_atom(reader, atom.extended, atom.len)?;
 	}
 
 	Err(Mp4ParseError::message(
@@ -1047,7 +1011,7 @@ struct Descriptor {
 }
 
 impl Descriptor {
-	fn read<R: Read>(reader: &mut R) -> Result<Descriptor, AtomParseError> {
+	fn read<R: Read>(reader: &mut AtomHandle<'_, R>) -> Result<Descriptor, AtomParseError> {
 		let tag = reader.read_u8()?;
 
 		// https://github.com/FFmpeg/FFmpeg/blob/84f5583078699e96b040f4f41b39720b683326d0/libavformat/isom.c#L283
