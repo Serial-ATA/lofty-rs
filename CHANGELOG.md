@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Tag**: `Tag::drain_items()`, `Tag::drain_pictures()`, `Tag::into_parts()` ([PR](https://github.com/Serial-ATA/lofty-rs/pull/844))
+- **TaggedFileExt**: `TaggedFileExt::drain_tags()`, `TaggedFileExt::into_parts()` ([PR](https://github.com/Serial-ATA/lofty-rs/pull/844))
+
 ### Changed
 
 - **VorbisComments**: The `"EAN/UPN"` field now maps to `ItemKey::Barcode` ([PR](https://github.com/Serial-ATA/lofty-rs/pull/842))
