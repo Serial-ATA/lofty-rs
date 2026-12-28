@@ -607,7 +607,7 @@ fn bytes_to_occupy_uint(uint: u32) -> usize {
 		return 1;
 	}
 
-	let ret = 4 - (uint.to_le().leading_zeros() >> 3) as usize;
+	let ret = 4 - (uint.leading_zeros() >> 3) as usize;
 	if ret == 3 {
 		return 4;
 	}
