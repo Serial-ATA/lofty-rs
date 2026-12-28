@@ -237,7 +237,7 @@ impl TextEncoding {
 
 				Ok(out)
 			},
-			TextEncoding::UTF16 => Ok(utf16_encode(text, u16::to_ne_bytes, true, terminated)),
+			TextEncoding::UTF16 => Ok(utf16_encode(text, u16::to_le_bytes, true, terminated)),
 			TextEncoding::UTF16BE => Ok(utf16_encode(text, u16::to_be_bytes, false, terminated)),
 			TextEncoding::UTF8 => {
 				let mut out = text.as_bytes().to_vec();
